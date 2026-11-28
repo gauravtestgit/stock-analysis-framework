@@ -234,18 +234,44 @@ async def trigger_batch_jobs(request: TriggerRequest):
 
 
 @router.get("/")
-async def list_batch_jobs(include_cancelled: bool = True):
+async def list_batch_jobs(include_cancelled: bool = True, history_limit: Optional[int] = 15):
     """Full job list for the Monitor tab - running, queued, and history. Always
     includes cancelled/failed/crashed by default here (this page's job is the full
-    picture); include_cancelled only matters for callers that want to narrow it."""
+    picture); include_cancelled only matters for callers that want to narrow it.
+
+    Running/queued jobs are always returned in full - they're active state, not
+    history, and there are only ever as many as the concurrency limit allows. The
+    `history_limit` only caps the (potentially unbounded, growing-forever) completed/
+    failed/cancelled/crashed jobs, most-recent first. Omit it for the default of 15;
+    pass 0 explicitly for all of them (a bare `None` can't survive a query string -
+    an absent param and an explicit null are indistinguishable there, so 0 is the only
+    way a caller can ask for "unlimited"). `history_total_count` reports the true
+    total so the UI can show "15 of N" and offer to load more.
+    """
     db = SessionLocal()
     try:
         _promote_queued_jobs(db)
-        query = db.query(BatchJob)
+        base_query = db.query(BatchJob)
         if not include_cancelled:
-            query = query.filter(BatchJob.status != "cancelled")
-        jobs = query.order_by(BatchJob.created_at.desc()).all()
-        return {"jobs": [_job_to_dict(j) for j in jobs]}
+            base_query = base_query.filter(BatchJob.status != "cancelled")
+
+        active_jobs = (
+            base_query.filter(BatchJob.status.in_(["running", "queued"]))
+            .order_by(BatchJob.created_at.desc())
+            .all()
+        )
+
+        history_query = base_query.filter(BatchJob.status.notin_(["running", "queued"]))
+        history_total_count = history_query.count()
+        history_query = history_query.order_by(BatchJob.created_at.desc())
+        if history_limit:
+            history_query = history_query.limit(history_limit)
+        history_jobs = history_query.all()
+
+        return {
+            "jobs": [_job_to_dict(j) for j in active_jobs + history_jobs],
+            "history_total_count": history_total_count,
+        }
     finally:
         db.close()
 

@@ -128,13 +128,31 @@ def _render_job_row(job):
                     st.rerun()
 
 
-def _render_monitor_tab():
-    if st.button("🔄 Refresh"):
-        st.rerun()
+_HISTORY_LIMIT_OPTIONS = [15, 30, 50, 100, "All"]
 
-    data = _api_get("/")
+
+def _render_monitor_tab():
+    col_refresh, col_limit = st.columns([1, 2])
+    with col_refresh:
+        if st.button("🔄 Refresh"):
+            st.rerun()
+    with col_limit:
+        history_choice = st.selectbox(
+            "History runs to show", _HISTORY_LIMIT_OPTIONS, index=0,
+            key="batch_monitor_history_limit",
+            help="Running/queued jobs are always shown in full - this only limits how "
+                 "many past runs are fetched.",
+        )
+
+    # 0 explicitly means "all" to the API - a bare None here would just be dropped
+    # from the query string by requests, silently falling back to the API's own
+    # default of 15 instead of actually requesting everything.
+    history_limit = 0 if history_choice == "All" else int(history_choice)
+    data = _api_get("/", history_limit=history_limit)
     jobs = (data or {}).get("jobs", [])
-    if not jobs:
+    history_total_count = (data or {}).get("history_total_count", 0)
+
+    if not jobs and not history_total_count:
         st.info("No batch jobs yet - trigger one from the Trigger tab.")
         return
 
@@ -153,7 +171,7 @@ def _render_monitor_tab():
             _render_job_row(job)
 
     if history:
-        section_label(f"History ({len(history)})")
+        section_label(f"History (showing {len(history)} of {history_total_count})")
         for job in history:
             _render_job_row(job)
 
