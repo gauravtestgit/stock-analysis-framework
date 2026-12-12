@@ -1,5 +1,6 @@
 from typing import List
 from ....utils.debug_printer import debug_print
+from ....utils.income_stmt_helpers import get_ebitda_row
 
 class FCFProjector:
     """Handles free cash flow projections and present value calculations"""
@@ -50,7 +51,7 @@ class FCFProjector:
         if metric_name.upper() == 'FCF':
             current_value = ticker.cashflow.loc['Free Cash Flow'].iloc[0]
         elif metric_name.upper() == 'EBITDA':
-            current_value = ticker.income_stmt.loc['EBITDA'].iloc[0]
+            current_value = get_ebitda_row(ticker.income_stmt).iloc[0]
         else:
             raise ValueError(f"Unsupported metric: {metric_name}")
         
