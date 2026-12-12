@@ -3,6 +3,7 @@ import numpy as np
 from typing import Dict, List, Optional
 from ....utils.cagr_calculations import get_cagr
 from ....utils.debug_printer import debug_print
+from ....utils.income_stmt_helpers import get_ebitda_row
 from ....config.config import FinanceConfig
 
 class GrowthCalculator:
@@ -141,7 +142,7 @@ class GrowthCalculator:
     
     def _get_raw_ebitda_cagr(self, ticker) -> float:
         """Extract raw EBITDA CAGR from existing logic"""
-        ebitda_data = ticker.income_stmt.loc['EBITDA'].dropna()
+        ebitda_data = get_ebitda_row(ticker.income_stmt).dropna()
         ebitda_values = ebitda_data.values
         debug_print(f'Ebitda Beginning: ${ebitda_values[-1]:,.2f}, Ebitda Ending: ${ebitda_values[0]:,.2f}, Period: {len(ebitda_values)}')
         
