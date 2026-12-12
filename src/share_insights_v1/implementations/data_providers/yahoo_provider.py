@@ -1,6 +1,7 @@
 import yfinance as yf
 import logging
-from typing import Dict, Any
+import pandas as pd
+from typing import Dict, Any, List, Optional
 from ...interfaces.data_provider import IDataProvider
 from ...models.financial_metrics import FinancialMetrics
 from ...utils.rate_limit_tracker import rate_tracker
@@ -12,6 +13,13 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 logging.getLogger('yfinance').setLevel(logging.CRITICAL)
 logging.getLogger('urllib3').setLevel(logging.CRITICAL)
 logging.getLogger('peewee').setLevel(logging.CRITICAL)
+
+# Yahoo tags dual-class shares' news under only one of the two symbols
+# (confirmed: GOOGL's news all comes back tagged 'GOOG', never 'GOOGL').
+_DUAL_CLASS_TICKERS = {
+    'GOOG': {'GOOGL'},
+    'GOOGL': {'GOOG'},
+}
 
 class YahooFinanceProvider(IDataProvider):
     """Yahoo Finance data provider implementation"""
@@ -405,7 +413,73 @@ class YahooFinanceProvider(IDataProvider):
                 'officers_summary': officers_summary,
                 'data_source': 'Yahoo Finance'
             }
-            
+
         except Exception as e:
             rate_tracker.check_rate_limit_error(str(e), ticker)
             return {'error': str(e)}
+
+    def get_news(self, ticker: str, limit: int) -> List[Dict[str, Any]]:
+        """Uses yf.Search rather than Ticker.news, which started returning an
+        empty list for every ticker around early October 2026 (a Yahoo-side
+        endpoint change, confirmed against a yfinance GitHub issue with the
+        same workaround). Search is a general search, not scoped to one
+        ticker, so results are filtered on Yahoo's own relatedTickers tags."""
+        # yf.Search doesn't match a full exchange-suffixed ticker (confirmed:
+        # 'ANZ.AX', 'CBA.AX', 'BHP.AX', 'FPH.NZ' all return zero results) - it
+        # needs the bare base symbol. relatedTickers still uses the full
+        # suffixed form, so only the query is stripped.
+        search_query = ticker.rsplit('.', 1)[0] if '.' in ticker else ticker
+        try:
+            rate_tracker.track_request(ticker)
+            # Over-fetch since some results get filtered out below
+            news = yf.Search(search_query, news_count=limit * 3).news or []
+        except Exception as e:
+            rate_tracker.check_rate_limit_error(str(e), ticker)
+            raise
+
+        accepted_tickers = {ticker.upper()} | _DUAL_CLASS_TICKERS.get(ticker.upper(), set())
+
+        # Cross-exchange dual listings have the same gap (confirmed: ANZ.NZ's
+        # news all comes back tagged 'ANZ.AX'). Accept the same base symbol on a
+        # different suffix - but only when it's ALSO suffixed, otherwise this
+        # would match an unrelated bare ticker (confirmed: NZX's 'FPH' collides
+        # with NYSE-listed Five Point Holdings, tagged bare 'FPH').
+        ticker_base = ticker.upper().rsplit('.', 1)[0] if '.' in ticker.upper() else None
+
+        def _is_relevant(n):
+            related = n.get('relatedTickers') or []
+            if accepted_tickers & set(related):
+                return True
+            if ticker_base:
+                return any('.' in r and r.rsplit('.', 1)[0] == ticker_base for r in related)
+            return False
+
+        relevant = [n for n in news if _is_relevant(n)]
+        if news and not relevant:
+            debug_print(f"No news found for {ticker} after relatedTickers filtering")
+        relevant.sort(key=lambda n: n.get('providerPublishTime') or 0, reverse=True)
+
+        return [{
+            'title': n.get('title', 'No title'),
+            'publisher': n.get('publisher', 'Unknown'),
+            'url': n.get('link', ''),
+            'published_at': n.get('providerPublishTime'),
+        } for n in relevant[:limit]]
+
+    def get_close_history(self, symbol: str, period: str) -> pd.Series:
+        try:
+            rate_tracker.track_request(symbol)
+            hist = yf.Ticker(symbol).history(period=period)
+        except Exception as e:
+            rate_tracker.check_rate_limit_error(str(e), symbol)
+            raise
+        return hist['Close'] if 'Close' in hist.columns else pd.Series(dtype=float)
+
+    def get_company_name(self, symbol: str) -> Optional[str]:
+        try:
+            rate_tracker.track_request(symbol)
+            info = yf.Ticker(symbol).info
+        except Exception as e:
+            rate_tracker.check_rate_limit_error(str(e), symbol)
+            raise
+        return info.get('longName') or info.get('shortName') or None
