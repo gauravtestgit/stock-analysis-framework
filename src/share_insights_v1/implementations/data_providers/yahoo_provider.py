@@ -5,6 +5,7 @@ from ...interfaces.data_provider import IDataProvider
 from ...models.financial_metrics import FinancialMetrics
 from ...utils.rate_limit_tracker import rate_tracker
 from ...utils.debug_printer import debug_print
+from ...utils.income_stmt_helpers import REVENUE_KEYS
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 # Suppress noisy yfinance/urllib3 logs (HTTP 401, 404, delisted warnings)
@@ -70,19 +71,22 @@ class YahooFinanceProvider(IDataProvider):
         }
     
         # Annual revenue
-        if annual_income is not None and not annual_income.empty and 'Total Revenue' in annual_income.index:
-            annual_revenue = annual_income.loc['Total Revenue'].dropna()
-            revenue_data['annual_revenue'] = {str(k): v for k, v in annual_revenue.to_dict().items()}
-            
-            # Calculate growth rates
-            revenue_values = annual_revenue.values
-            if len(revenue_values) >= 2:
-                recent_growth = (revenue_values[0] - revenue_values[1]) / revenue_values[1] * 100
-                revenue_data['recent_annual_growth'] = recent_growth
-        
+        if annual_income is not None and not annual_income.empty:
+            annual_revenue_key = next((k for k in REVENUE_KEYS if k in annual_income.index), None)
+            if annual_revenue_key:
+                annual_revenue = annual_income.loc[annual_revenue_key].dropna()
+                revenue_data['annual_revenue'] = {str(k): v for k, v in annual_revenue.to_dict().items()}
+
+                # Calculate growth rates
+                revenue_values = annual_revenue.values
+                if len(revenue_values) >= 2:
+                    recent_growth = (revenue_values[0] - revenue_values[1]) / revenue_values[1] * 100
+                    revenue_data['recent_annual_growth'] = recent_growth
+
         # Quarterly revenue
-        if quarterly_income is not None and not quarterly_income.empty and 'Total Revenue' in quarterly_income.index:
-            quarterly_revenue = quarterly_income.loc['Total Revenue'].dropna()
+        quarterly_revenue_key = next((k for k in REVENUE_KEYS if k in quarterly_income.index), None) if quarterly_income is not None and not quarterly_income.empty else None
+        if quarterly_revenue_key:
+            quarterly_revenue = quarterly_income.loc[quarterly_revenue_key].dropna()
             revenue_data['quarterly_revenue'] = {str(k): v for k, v in quarterly_revenue.to_dict().items()}
             
             # Calculate QoQ growth

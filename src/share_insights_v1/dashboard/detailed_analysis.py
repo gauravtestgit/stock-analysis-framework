@@ -16,6 +16,7 @@ load_dotenv()
 # Add project root to path for absolute imports
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 from src.share_insights_v1.implementations.llm_providers.llm_manager import LLMManager
+from src.share_insights_v1.utils.income_stmt_helpers import REVENUE_KEYS
 
 def show_detailed_analysis():
     """Show detailed analysis page with AI insights and news sentiment"""
@@ -791,9 +792,9 @@ def show_chat_interface():
     if 'llm_manager' not in st.session_state:
         from src.share_insights_v1.implementations.llm_providers.openai_provider import OpenAIProvider
         from src.share_insights_v1.implementations.llm_providers.xai_provider import XAIProvider
-        
+
         st.session_state.llm_manager = LLMManager()
-        
+
         # Register additional providers
         st.session_state.llm_manager.register_provider(OpenAIProvider())
         st.session_state.llm_manager.register_provider(XAIProvider())
@@ -947,13 +948,14 @@ def display_horizontal_stock_cards(results):
             years = []
             
             if not income_stmt.empty and not cashflow.empty:
+                revenue_key = next((k for k in REVENUE_KEYS if k in income_stmt.index), None)
                 # Get last 4 years of data
                 for col in income_stmt.columns[:4]:
                     year = str(col.year)
                     years.append(year)
-                    
+
                     # Revenue (Total Revenue)
-                    revenue = income_stmt.loc['Total Revenue', col] if 'Total Revenue' in income_stmt.index else 0
+                    revenue = income_stmt.loc[revenue_key, col] if revenue_key else 0
                     revenue_data.append(revenue if revenue else 0)  # Keep raw values
                     
                     # Gross Income (Gross Profit)

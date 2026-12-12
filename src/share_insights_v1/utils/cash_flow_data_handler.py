@@ -2,6 +2,7 @@ import yfinance as yf
 import pandas as pd
 import numpy as np
 from .debug_printer import debug_print
+from .income_stmt_helpers import REVENUE_KEYS
 import os
 import warnings
 warnings.filterwarnings('ignore')
@@ -53,7 +54,8 @@ class CashFlowDataHandler:
             income_stmt = self.ticker.income_stmt
             if not income_stmt.empty:
                 availability['income_statement'] = True
-                revenue_data = income_stmt.loc['Total Revenue'].dropna() if 'Total Revenue' in income_stmt.index else pd.Series([])
+                revenue_key = next((k for k in REVENUE_KEYS if k in income_stmt.index), None)
+                revenue_data = income_stmt.loc[revenue_key].dropna() if revenue_key else pd.Series([])
                 net_income_data = income_stmt.loc['Net Income'].dropna() if 'Net Income' in income_stmt.index else pd.Series([])
                 ebitda_data = income_stmt.loc['EBITDA'].dropna() if 'EBITDA' in income_stmt.index else pd.Series([])
                 
@@ -238,8 +240,9 @@ class CashFlowDataHandler:
                 
                 # Subtract estimated capex (rough estimate as % of revenue)
                 try:
-                    if 'Total Revenue' in income_stmt.index:
-                        revenue = income_stmt.loc['Total Revenue', date]
+                    revenue_key = next((k for k in REVENUE_KEYS if k in income_stmt.index), None)
+                    if revenue_key:
+                        revenue = income_stmt.loc[revenue_key, date]
                         if not pd.isna(revenue):
                             # Rough estimate: capex = 3-5% of revenue for most companies
                             estimated_capex = revenue * 0.04  # 4% estimate

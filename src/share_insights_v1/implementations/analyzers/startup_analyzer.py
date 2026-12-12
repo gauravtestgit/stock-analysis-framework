@@ -2,6 +2,7 @@ from typing import Dict, Any, Optional
 from ...interfaces.analyzer import IAnalyzer
 from ...models.company import CompanyType
 from ...config.config import FinanceConfig
+from ...utils.income_stmt_helpers import get_revenue_row, REVENUE_KEYS
 import yfinance as yf
 import numpy as np
 
@@ -40,8 +41,8 @@ class StartupAnalyzer(IAnalyzer):
             revenue_volatility = 0
             unreliable_revenue_periods = 0
 
-            if not income_stmt.empty and 'Total Revenue' in income_stmt.index:
-                revenue_data = income_stmt.loc['Total Revenue'].dropna()
+            if not income_stmt.empty and any(k in income_stmt.index for k in REVENUE_KEYS):
+                revenue_data = get_revenue_row(income_stmt).dropna()
                 current_revenue = revenue_data.iloc[0]
                 window = revenue_data.iloc[:min(len(revenue_data), 4)]
 

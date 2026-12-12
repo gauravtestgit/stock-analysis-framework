@@ -35,6 +35,7 @@ from src.share_insights_v1.utils.prompt_loader import ThesisPromptLoader
 from src.share_insights_v1.services.storage.thesis_storage_service import ThesisStorageService
 from src.share_insights_v1.utils.formatters import format_currency, get_scale_and_label
 from src.share_insights_v1.utils.logging import log_page_view
+from src.share_insights_v1.utils.income_stmt_helpers import get_revenue_value
 
 AVAILABLE_ANALYZERS = [
     "dcf", "technical", "comparable", "startup",
@@ -1237,7 +1238,7 @@ def _render_financial_charts(revenue_data_statements, ticker=None):
     for date_str in interim_dates:
         i_labels.append(date_str[:7])  # YYYY-MM - unambiguous regardless of fiscal calendar
         inc = quarterly_income.get(date_str, {})
-        i_revenue.append(inc.get('Total Revenue', 0) or 0)
+        i_revenue.append(get_revenue_value(inc))
         i_gross.append(inc.get('Gross Profit', 0) or 0)
         i_net.append(inc.get('Net Income', 0) or 0)
         cf = quarterly_cashflow.get(date_str, {})
@@ -1326,7 +1327,7 @@ def _financial_figures_pairs(fm):
     if annual_income:
         latest_year = list(annual_income.keys())[0]
         annual_data = annual_income[latest_year]
-        latest_revenue = annual_data.get('Total Revenue', 0) or 0
+        latest_revenue = get_revenue_value(annual_data)
         latest_gross_income = annual_data.get('Gross Profit', 0) or 0
         latest_operating_income = annual_data.get('Operating Income', 0) or 0
         latest_net_income = annual_data.get('Net Income', 0) or 0
@@ -1426,11 +1427,29 @@ def _render_overview_compact(ticker, data, analyses):
     earnings_date = fm.get('earnings_date', 'N/A')
     target_median = (analyses.get('analyst_consensus') or {}).get('target_median_price') or 0
 
+    # Yahoo provides PEG (info['pegRatio'], already surfaced as fm['peg_ratio'])
+    # but not PEGY - it has no such field. PEGY = P/E / (growth% + yield%) is
+    # derived here using the same growth rate implied by Yahoo's own PEG
+    # (growth% = P/E / PEG) rather than a separately-sourced growth figure, so
+    # the two ratios stay consistent with each other. Falls back to N/A
+    # whenever PEG itself is unavailable (e.g. PTRN has no pegRatio) since
+    # there's then no implied growth rate to adjust for yield.
+    pe_ratio = fm.get('pe_ratio')
+    peg_ratio = fm.get('peg_ratio')
+    pegy_ratio = None
+    if isinstance(pe_ratio, (int, float)) and isinstance(peg_ratio, (int, float)) and peg_ratio:
+        implied_growth_pct = pe_ratio / peg_ratio
+        denom = implied_growth_pct + div_yield
+        if denom:
+            pegy_ratio = pe_ratio / denom
+
     section_label("Metrics")
     render_kv_table(_financial_figures_pairs(fm) + [
         ("Market Cap", format_currency(market_cap) if market_cap else "N/A"),
         ("P/E Ratio", fm.get('pe_ratio', 'N/A')),
         ("Forward P/E", _fmt_num(forward_pe)),
+        ("PEG Ratio", _fmt_num(peg_ratio)),
+        ("PEGY Ratio", _fmt_num(pegy_ratio)),
         ("ROE", f"{roe*100:.1f}%" if isinstance(roe, (int, float)) else "N/A"),
         ("Revenue Growth (Annual)", f"{yearly_revenue_growth*100:.1f}%" if isinstance(yearly_revenue_growth, (int, float)) else "N/A"),
         (revenue_growth_label, f"{revenue_growth*100:.1f}%" if isinstance(revenue_growth, (int, float)) else "N/A"),
