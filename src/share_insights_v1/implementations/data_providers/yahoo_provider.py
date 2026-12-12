@@ -30,7 +30,8 @@ class YahooFinanceProvider(IDataProvider):
                 executor.submit(fetch_dataframe, 'cashflow'): 'cashflow',
                 executor.submit(fetch_dataframe, 'quarterly_cashflow'): 'quarterly_cashflow',
                 executor.submit(fetch_dataframe, 'quarterly_financials'): 'quarterly_financials',
-                executor.submit(fetch_dataframe, 'financials'): 'annual_financials'
+                executor.submit(fetch_dataframe, 'financials'): 'annual_financials',
+                executor.submit(fetch_dataframe, 'balance_sheet'): 'annual_balance_sheet'
             }
             
             # Collect results as they complete
@@ -50,7 +51,8 @@ class YahooFinanceProvider(IDataProvider):
         quarterly_cashflow = dataframes.get('quarterly_cashflow')
         quarterly_financials = dataframes.get('quarterly_financials')
         annual_financials = dataframes.get('annual_financials')
-        
+        annual_balance_sheet = dataframes.get('annual_balance_sheet')
+
         # Extract revenue data (serialize DataFrames to dicts for JSON compatibility)
         def serialize_dataframe(df):
             if df is None or df.empty:
@@ -67,7 +69,8 @@ class YahooFinanceProvider(IDataProvider):
             'quarterly_financial_stmt': serialize_dataframe(quarterly_financials),
             'annual_financial_stmt': serialize_dataframe(annual_financials),
             'cashflow': serialize_dataframe(cashflow),
-            'quarterly_cashflow': serialize_dataframe(quarterly_cashflow)
+            'quarterly_cashflow': serialize_dataframe(quarterly_cashflow),
+            'annual_balance_sheet': serialize_dataframe(annual_balance_sheet)
         }
     
         # Annual revenue
