@@ -134,11 +134,11 @@ Contributions are welcome! Please feel free to submit a Pull Request. For major 
 
 #### 5. Interactive Dashboard
 - **Framework**: Streamlit with enhanced UI components
-- **Pages**: Batch results, detailed analysis, analyst alignment, bullish convergence, thesis generation, **Live Analysis** (`live_analysis.py` - redesigned single-stock/watchlist real-time analysis, pairs with Historical Analysis; see [ARCHITECTURE.md](ARCHITECTURE.md))
+- **Pages**: Batch results, detailed analysis, analyst alignment, bullish convergence, **Live Analysis** (`live_analysis.py` - redesigned single-stock/watchlist real-time analysis, pairs with Historical Analysis; see [ARCHITECTURE.md](ARCHITECTURE.md))
 - **Features**: Interactive filtering, watchlist management, real-time API integration, modal dialogs, SVG price charts
 
 #### 6. Professional Thesis Generation
-- **Location**: `src/share_insights_v1/dashboard/pages/thesis_generation_full.py`
+- **Location**: `src/share_insights_v1/dashboard/thesis_workflow.py` (used by the Live Analysis page's Thesis tab)
 - **Purpose**: Generate professional-grade investment theses using LLM analysis
 - **Features**: Bull case, bear case, and balanced thesis generation with Seeking Alpha quality standards
 
@@ -226,7 +226,7 @@ XAI_API_KEY=your_xai_key
 #### 4. LLM Integration Points
 - **AI Insights Analyzer**: `src/share_insights_v1/implementations/analyzers/ai_insights_analyzer.py`
 - **News Sentiment Analyzer**: `src/share_insights_v1/implementations/analyzers/news_sentiment_analyzer.py`
-- **Thesis Generation**: `src/share_insights_v1/dashboard/pages/thesis_generation_full.py`
+- **Thesis Generation**: `src/share_insights_v1/dashboard/thesis_workflow.py`
 - **Business Model Analysis**: LLM-powered business model evaluation
 - **Management Quality**: LLM-assisted governance and leadership assessment
 
@@ -425,9 +425,9 @@ src/share_insights_v1/
 │       ├── sec_edgar_provider.py   # SEC EDGAR financial data
 │       └── yahoo_peer_provider.py  # Peer comparison data
 ├── dashboard/              # Streamlit dashboard components
+│   ├── thesis_workflow.py  # Analysis calls, analyzer detail panels and thesis generation used by Live Analysis
 │   └── pages/
-│       ├── thesis_generation_full.py  # Original thesis generation + watchlist batch page (still in production)
-│       ├── live_analysis.py           # Redesigned real-time analysis page (reuses thesis_generation_full's business logic)
+│       ├── live_analysis.py           # Real-time single-stock/watchlist analysis + thesis generation
 │       └── ...             # Other dashboard pages
 ├── models/                 # Data models and schemas
 ├── resources/              # Input data and analysis outputs

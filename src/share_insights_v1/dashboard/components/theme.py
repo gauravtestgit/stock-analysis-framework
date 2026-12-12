@@ -1,8 +1,7 @@
 """Centralized dashboard styling - a CSS token palette (light/dark via
 prefers-color-scheme) plus small presentation helpers (kv-tables, section
 labels, recommendation pills) shared across dashboard pages, instead of each
-page hand-rolling its own inline CSS the way thesis_generation_full.py and
-others historically have.
+page hand-rolling its own inline CSS the way older pages historically have.
 
 Originated on the Live Analysis page (hence the "la-" CSS prefix, kept as-is
 rather than renamed since it's just a namespacing convention, not something
@@ -114,8 +113,8 @@ table.la-kv td.la-kv-v { font-family: var(--la-font-mono); font-weight: 700; fon
 }
 
 /* Density inside expander bodies - the shared display_*_details render
-   functions (dcf/comparable/technical/analyst_consensus, in
-   thesis_generation_full.py) use default-sized headers/dividers throughout;
+   functions (dcf/ai_insights/news/analyst_consensus, in
+   thesis_workflow.py) use default-sized headers/dividers throughout;
    this tightens just those specifically inside an expander without touching
    that shared file. Scoped narrowly (headers/dividers only, not the vertical
    gap or a blanket <p> rule) after an earlier, broader version broke the DCF
