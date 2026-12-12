@@ -2,8 +2,7 @@ from typing import Dict, Any, Optional
 from ...interfaces.analyzer import IAnalyzer
 from ...models.company import CompanyType
 from ...config.config import FinanceConfig
-from ...utils.income_stmt_helpers import get_revenue_row, REVENUE_KEYS
-import yfinance as yf
+from ...utils.income_stmt_helpers import get_revenue_row, REVENUE_KEYS, statement_frame
 import numpy as np
 
 class StartupAnalyzer(IAnalyzer):
@@ -19,10 +18,10 @@ class StartupAnalyzer(IAnalyzer):
             company_info = data.get('company_info', {})
             sector = company_info.get('sector', '')
             industry = company_info.get('industry', '')
-            stock = yf.Ticker(ticker)
-            revenue_data = data.get('revenue_data_statements', {})
-            cashflow = stock.cashflow
-            income_stmt = stock.income_stmt
+            statements = metrics.get('revenue_data_statements') or {}
+            cashflow = statement_frame(statements.get('cashflow'))
+            income_stmt = statement_frame(statements.get('annual_income_stmt'))
+            balance_sheet = statement_frame(statements.get('annual_balance_sheet'))
             
             burn_rate = 0
             runway_quarters = 0
@@ -133,7 +132,6 @@ class StartupAnalyzer(IAnalyzer):
             # from 32.6M to 57.6M (+76.6%) over the 4 annual periods yfinance returns.
             dilution_rate = None
             try:
-                balance_sheet = stock.balance_sheet
                 if not balance_sheet.empty and 'Ordinary Shares Number' in balance_sheet.index:
                     shares_history = balance_sheet.loc['Ordinary Shares Number'].dropna()
                     if len(shares_history) >= 2 and shares_history.iloc[-1] > 0:
