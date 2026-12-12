@@ -390,13 +390,11 @@ GET /health                         # Health check
 - **Analyst Alignment**: Method performance analysis
 - **Bullish Convergence**: Multi-method agreement
 - **Watchlist**: Custom stock lists
-- **Thesis Generation Full** (`thesis_generation_full.py`): the original, still-in-production
-  single-stock/watchlist-batch analysis + thesis generation page (13 flat analyzer tabs)
-- **Live Analysis** (`live_analysis.py`): a redesigned version of the same job (real-time
-  single-stock or watchlist-batch analysis), built as a new page reusing
-  `thesis_generation_full.py`'s business logic (`analyze_watchlist_batch`,
-  `analyze_single_stock`, `generate_investment_thesis`, etc.) via direct import rather than
-  modifying that page in place. Pairs with **Historical Analysis** (real-time vs. past runs).
+- **Live Analysis** (`live_analysis.py`): real-time single-stock or watchlist-batch analysis
+  plus thesis generation. It replaced the retired Thesis Generation Full page; the business
+  logic it shared with that page (`analyze_watchlist_batch`, `analyze_single_stock`,
+  `generate_investment_thesis`, the analyzer detail panels, etc.) now lives in
+  `dashboard/thesis_workflow.py`. Pairs with **Historical Analysis** (real-time vs. past runs).
   Structural changes from the old page: a collapsible Configure section (auto-collapses once
   results exist), a native `st.dataframe` row-selection table instead of a hand-rolled
   button-list column, the old page's 13 flat analyzer tabs collapsed into 5 grouped tabs

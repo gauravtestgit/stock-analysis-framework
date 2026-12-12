@@ -50,10 +50,6 @@ def render_main_dashboard():
         if st.button("📈 File-based Dashboard", use_container_width=True, help="Original file-based analysis dashboard"):
             st.switch_page("pages/file_dashboard.py")
         
-        # Thesis Generation
-        if st.button("📝 Thesis Generation", use_container_width=True, help="Generate professional investment theses"):
-            st.switch_page("pages/thesis_generation_full.py")
-
         # Live Analysis
         if st.button("📈 Live Analysis", use_container_width=True, help="Analyze stocks now - single ticker or watchlist batch"):
             st.switch_page("pages/live_analysis.py")
@@ -78,7 +74,7 @@ def render_main_dashboard():
         features = [
             "📊 **Database Dashboard** - Real-time PostgreSQL analysis results",
             "📈 **File Dashboard** - CSV-based analysis viewing",
-            "📝 **Thesis Generation** - AI-powered investment thesis creation",
+            "📈 **Live Analysis** - Analyze stocks now and generate AI investment theses",
             "📊 **Historical Analysis** - Track analysis evolution over time",
         ]
         
@@ -125,7 +121,6 @@ def main():
             st.Page("pages/stock_management.py", title="Stock Management", icon="🗃️"),
             st.Page("pages/file_dashboard.py", title="File Dashboard", icon="📁"),
             st.Page("pages/prompt_management.py", title="Prompt Management", icon="🔧"),
-            st.Page("pages/thesis_generation_full.py", title="Thesis Generation Full", icon="📝"),
             # Newly built, needs more real-world testing before promoting to Main.
             st.Page("pages/portfolio_management.py", title="Current Portfolio", icon="💼"),
         ],

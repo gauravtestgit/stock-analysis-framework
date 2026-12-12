@@ -7,7 +7,7 @@ import streamlit as st
 # Add project root to path for absolute imports
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 
-from src.share_insights_v1.dashboard.pages.thesis_generation_full import (
+from src.share_insights_v1.dashboard.thesis_workflow import (
     load_llm_config,
     get_provider_models,
     analyze_watchlist_batch,
@@ -160,10 +160,10 @@ def _render_readable_dict(data: dict, hidden_keys=_READABLE_DICT_HIDDEN_KEYS):
 
 
 def _render_comparable_details(data: dict, fm: dict = None):
-    """Local, denser replacement for the shared display_comparable_details
-    (thesis_generation_full.py) - that function renders one st.write() call
-    per field (each its own paragraph-spaced block, only 2 per row), which
-    reads as a long vertical list. Same fields, as kv-tables instead."""
+    """Denser replacement for the old display_comparable_details (from the
+    retired Thesis Generation Full page), which rendered one st.write() call
+    per field (each its own paragraph-spaced block, only 2 per row) and read
+    as a long vertical list. Same fields, as kv-tables instead."""
     fm = fm or {}
     multiples = data.get('target_multiples') or {}
     sources = data.get('multiple_sources') or {}

@@ -34,23 +34,6 @@ class EnhancedDatabaseDashboard:
         show_disclaimer()
         st.markdown("*Database-driven analysis results from NASDAQ, NYSE, ASX, and NZX*")
         
-        # Sidebar filters
-        with st.sidebar:
-            st.header("🔍 Navigation")
-            
-            # Navigation options
-            nav_option = st.selectbox(
-                "Choose View:",
-                ["Database Dashboard", "Investment Thesis Generator"]
-            )
-        
-        # Handle navigation outside sidebar
-        if nav_option == "Investment Thesis Generator":
-            from src.share_insights_v1.dashboard.pages.thesis_generation_full import show_thesis_generation
-            show_thesis_generation()
-            return
-        
-        # Continue with database dashboard
         with st.sidebar:
             st.header("🔍 Filters")
             
