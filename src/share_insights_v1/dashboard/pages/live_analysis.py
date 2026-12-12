@@ -19,6 +19,7 @@ from src.share_insights_v1.dashboard.pages.thesis_generation_full import (
     generate_investment_thesis,
 )
 from src.share_insights_v1.dashboard.components.disclaimer import show_disclaimer
+from src.share_insights_v1.dashboard.components.market_data import get_data_provider
 from src.share_insights_v1.dashboard.components.theme import (
     inject_theme_css,
     rec_pill_html,
@@ -356,9 +357,7 @@ def _render_technical_details(data: dict, ticker: str, fm: dict):
 
     if ticker:
         try:
-            import yfinance as yf
-            stock = yf.Ticker(ticker)
-            hist = stock.history(period="2y")
+            hist = get_data_provider().get_price_history(ticker, period="2y")
 
             if not hist.empty:
                 section_label("Price Chart with Indicators")
