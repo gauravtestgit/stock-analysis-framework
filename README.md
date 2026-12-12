@@ -412,7 +412,6 @@ src/share_insights_v1/
 │   │   ├── management_quality_analyzer.py
 │   │   ├── financial_health_analyzer.py
 │   │   ├── analyst_consensus_analyzer.py
-│   │   ├── revenue_stream_analyzer.py
 │   │   ├── industry_analysis_analyzer.py
 │   │   ├── startup_analyzer.py
 │   │   └── peer_comparison_analyzer.py
