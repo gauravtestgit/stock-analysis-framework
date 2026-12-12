@@ -20,6 +20,23 @@ class ForwardEstimates:
 
 
 @dataclass
+class BenchmarkPriceHistory:
+    """Daily closing prices for a stock and the market index it trades
+    against, for regressing beta. Both are timezone-naive date-indexed,
+    oldest first; the stock's closes are dividend/split adjusted."""
+    stock_close: pd.Series
+    benchmark_close: pd.Series
+    benchmark_symbol: str
+
+
+def _no_price_history() -> Optional[BenchmarkPriceHistory]:
+    return None
+
+
+_NOT_LOADED = object()
+
+
+@dataclass
 class DCFInputs:
     """Everything the DCF engine needs, supplied by a data provider so the
     valuation math never talks to a data source directly.
@@ -45,9 +62,21 @@ class DCFInputs:
     # scenario uses them, so they're fetched on first access.
     forward_estimates_loader: Callable[[], ForwardEstimates] = field(default=ForwardEstimates, repr=False)
     _forward_estimates: Optional[ForwardEstimates] = field(default=None, init=False, repr=False)
+    # Price history is only needed when there's no usable reported beta, so it
+    # is also fetched on first access. The loader returns None when the stock's
+    # exchange has no known benchmark index or the data can't be fetched.
+    beta_price_history_loader: Callable[[], Optional[BenchmarkPriceHistory]] = field(
+        default=_no_price_history, repr=False)
+    _beta_price_history: object = field(default=_NOT_LOADED, init=False, repr=False)
 
     @property
     def forward_estimates(self) -> ForwardEstimates:
         if self._forward_estimates is None:
             self._forward_estimates = self.forward_estimates_loader()
         return self._forward_estimates
+
+    @property
+    def beta_price_history(self) -> Optional[BenchmarkPriceHistory]:
+        if self._beta_price_history is _NOT_LOADED:
+            self._beta_price_history = self.beta_price_history_loader()
+        return self._beta_price_history

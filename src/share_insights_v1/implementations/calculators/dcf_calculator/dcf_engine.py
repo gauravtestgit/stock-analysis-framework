@@ -191,6 +191,8 @@ class DCFEngine:
             'wacc': wacc_data['wacc'],
             'cost_equity': wacc_data['cost_equity'],
             'risk_free_rate': wacc_data['risk_free_rate'],
+            'beta': wacc_data['beta'],
+            'beta_source': wacc_data['beta_source'],
             'forward_guidance': forward_guidance or {},
             'ev_ebitda_multiple': inputs.ev_to_ebitda if inputs.ev_to_ebitda is not None else self.config.default_ev_ebitda_multiple,
             'ev_ebitda_multiple_used': terminal_data.get('ev_ebitda_multiple_used', self.config.default_ev_ebitda_multiple),

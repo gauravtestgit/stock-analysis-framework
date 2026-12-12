@@ -12,7 +12,7 @@ class WACCCalculator:
 
     def calculate_wacc(self, inputs: DCFInputs) -> Dict:
         """Calculate WACC with all components"""
-        cost_equity, risk_free_rate = self._calculate_cost_of_equity(inputs)
+        cost_equity, risk_free_rate, beta, beta_source = self._calculate_cost_of_equity(inputs)
         debt_to_equity = inputs.debt_to_equity_pct / 100
 
         debug_print(f'Cost of Equity: {cost_equity}')
@@ -35,16 +35,19 @@ class WACCCalculator:
             'wacc': wacc,
             'cost_equity': cost_equity,
             'risk_free_rate': risk_free_rate,
+            'beta': beta,
+            'beta_source': beta_source,
             'debt_to_equity': debt_to_equity,
             'equity_weight': equity_weight,
             'debt_weight': debt_weight
         }
 
     def _calculate_cost_of_equity(self, inputs: DCFInputs):
-        """Calculate cost of equity using CAPM. Returns (cost_equity, risk_free_rate)."""
+        """Calculate cost of equity using CAPM.
+        Returns (cost_equity, risk_free_rate, beta, beta_source)."""
         income_stmt = inputs.income_statement
         net_income = income_stmt.loc['Net Income'] if not income_stmt.empty and 'Net Income' in income_stmt.index else None
-        beta = BetaCalculator(
+        calculator = BetaCalculator(
             symbol=inputs.symbol,
             reported_beta=inputs.beta,
             industry=inputs.industry,
@@ -52,11 +55,15 @@ class WACCCalculator:
             market_cap=inputs.market_cap,
             debt_to_equity_pct=inputs.debt_to_equity_pct,
             net_income=net_income,
-        ).get_beta_with_fallbacks()
+            # Through the property so the history is fetched at most once
+            # per analysis, however many scenarios run.
+            price_history_loader=lambda: inputs.beta_price_history,
+        )
+        beta = calculator.get_beta_with_fallbacks()
         risk_free_rate = self._get_risk_free_rate(inputs)
 
         cost_equity = risk_free_rate + beta * (self.config.market_return - risk_free_rate)
-        return cost_equity, risk_free_rate
+        return cost_equity, risk_free_rate, beta, calculator.source
 
     def _get_risk_free_rate(self, inputs: DCFInputs) -> float:
         """Risk-free rate from the 10-year treasury, or a scenario override if configured"""
