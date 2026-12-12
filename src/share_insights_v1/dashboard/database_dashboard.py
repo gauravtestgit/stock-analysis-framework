@@ -4,7 +4,6 @@ import plotly.express as px
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from datetime import datetime, timedelta
-import yfinance as yf
 import sys
 import os
 
@@ -15,6 +14,7 @@ from src.share_insights_v1.services.database.database_service import DatabaseSer
 from src.share_insights_v1.models.database import SessionLocal
 from src.share_insights_v1.dashboard.login_page import check_authentication, render_navigation
 from src.share_insights_v1.dashboard.components.disclaimer import show_disclaimer
+from src.share_insights_v1.dashboard.components.market_data import get_data_provider
 
 class EnhancedDatabaseDashboard:
     def __init__(self):
@@ -421,14 +421,12 @@ class EnhancedDatabaseDashboard:
     def get_price_data(self, ticker, period="1y"):
         """Get historical price data with error handling"""
         try:
-            stock = yf.Ticker(ticker)
-            hist = stock.history(period=period)
+            provider = get_data_provider()
+            hist = provider.get_price_history(ticker, period=period)
             if hist.empty:
                 # Try without suffix for ASX stocks
                 if ticker.endswith('.ax'):
-                    alt_ticker = ticker[:-3]
-                    stock = yf.Ticker(alt_ticker)
-                    hist = stock.history(period=period)
+                    hist = provider.get_price_history(ticker[:-3], period=period)
             return hist
         except Exception as e:
             st.warning(f"Could not fetch price data for {ticker}: {e}")
@@ -437,15 +435,13 @@ class EnhancedDatabaseDashboard:
     def get_current_price(self, ticker):
         """Get current stock price with error handling"""
         try:
-            stock = yf.Ticker(ticker)
-            hist = stock.history(period="1d")
+            provider = get_data_provider()
+            hist = provider.get_price_history(ticker, period="1d")
             if not hist.empty:
                 return float(hist['Close'].iloc[-1])
             # Try without suffix for ASX stocks
             if ticker.endswith('.ax'):
-                alt_ticker = ticker[:-3]
-                stock = yf.Ticker(alt_ticker)
-                hist = stock.history(period="1d")
+                hist = provider.get_price_history(ticker[:-3], period="1d")
                 if not hist.empty:
                     return float(hist['Close'].iloc[-1])
         except:

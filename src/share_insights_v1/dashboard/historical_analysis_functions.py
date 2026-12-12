@@ -4,7 +4,7 @@ import requests
 import plotly.graph_objects as go
 import plotly.express as px
 from datetime import datetime
-import yfinance as yf
+from src.share_insights_v1.dashboard.components.market_data import get_data_provider
 
 def show_historical_analysis():
     """Show historical analysis page"""
@@ -69,7 +69,7 @@ def show_analysis_snapshot_table(ticker: str):
     shown as a single-row table matching the batch output CSV's column set. Wrapped in
     @st.fragment so picking a different date only reruns this function - not the whole
     page (which would otherwise redo the timeline/method/thesis API calls and the
-    yfinance chart fetch below every time someone just wants to look at an older
+    price chart fetch below every time someone just wants to look at an older
     date)."""
     st.subheader("🗂️ Analysis Snapshot")
 
@@ -175,7 +175,7 @@ def show_recommendation_timeline(ticker: str, timeline_data):
         
         # Show stock price chart as fallback
         try:
-            stock_data = yf.download(ticker, period="6m")
+            stock_data = get_data_provider().get_price_history(ticker, period="6mo")
             if not stock_data.empty:
                 stock_data = stock_data.reset_index()
                 fig = go.Figure()
@@ -236,10 +236,8 @@ def show_recommendation_timeline(ticker: str, timeline_data):
                 start_date = df['date'].min() - pd.Timedelta(days=30)
                 end_date = df['date'].max() + pd.Timedelta(days=30)
                 
-                stock_data = yf.download(ticker, start=start_date, end=end_date)
+                stock_data = get_data_provider().get_price_history(ticker, start=start_date, end=end_date)
                 if not stock_data.empty:
-                    if isinstance(stock_data.columns, pd.MultiIndex):
-                        stock_data.columns = [col[0] for col in stock_data.columns]
                     stock_data = stock_data.reset_index()
                     
                     # Add stock price line

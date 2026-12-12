@@ -4,7 +4,6 @@ import json
 import requests
 import time
 from datetime import datetime
-import yfinance as yf
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import sys
 import os
@@ -17,6 +16,7 @@ load_dotenv()
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 from src.share_insights_v1.implementations.llm_providers.llm_manager import LLMManager
 from src.share_insights_v1.utils.income_stmt_helpers import REVENUE_KEYS
+from src.share_insights_v1.dashboard.components.market_data import get_data_provider
 
 def show_detailed_analysis():
     """Show detailed analysis page with AI insights and news sentiment"""
@@ -253,41 +253,8 @@ def analyze_watchlist_batch(watchlist, selected_analyzers=None):
     display_batch_results(results, batch_timing)
 
 def get_current_price(ticker):
-    """Get current stock price using yfinance with debugging"""
-    try:
-        stock = yf.Ticker(ticker)
-        info = stock.info
-        
-        # Debug: Check what's in info for ETFs
-        price_fields = ['currentPrice', 'regularMarketPrice', 'previousClose', 'ask', 'bid', 'navPrice', 'open']
-        available_prices = {field: info.get(field) for field in price_fields if info.get(field)}
-        print(f"Available price fields for {ticker}: {available_prices}")
-        
-        # Try multiple price sources (including ETF-specific fields)
-        current_price = (info.get('currentPrice') or 
-                        info.get('regularMarketPrice') or 
-                        info.get('navPrice') or  # ETF Net Asset Value
-                        info.get('previousClose') or
-                        info.get('ask') or
-                        info.get('bid') or
-                        info.get('open'))
-        
-        if not current_price:
-            # Try getting price from history as fallback
-            try:
-                hist = stock.history(period='1d')
-                if not hist.empty:
-                    current_price = hist['Close'].iloc[-1]
-                    print(f"Using historical price for {ticker}: {current_price}")
-            except:
-                pass
-        
-        print(f"Final price for {ticker}: {current_price}")
-        return current_price
-    except Exception as e:
-        # Debug: Print the actual error
-        print(f"Error getting price for {ticker}: {e}")
-        return None
+    """Get current stock price from the data provider"""
+    return get_data_provider().get_current_price(ticker)
 
 def display_detailed_results(ticker, data):
     """Display comprehensive analysis results"""
@@ -303,7 +270,6 @@ def display_detailed_results(ticker, data):
     </style>
     """, unsafe_allow_html=True)
     
-    # Get current price from yfinance
     current_price = get_current_price(ticker)
     
     # Header info with current price and timing
@@ -932,12 +898,9 @@ def display_horizontal_stock_cards(results):
         
         # Financial Statements Card (second card)
         try:
-            import yfinance as yf
-            stock = yf.Ticker(ticker)
-            
-            # Get financial data
-            income_stmt = stock.financials
-            cashflow = stock.cashflow
+            statements = get_data_provider().get_annual_statements(ticker)
+            income_stmt = statements['income_statement']
+            cashflow = statements['cashflow']
             
             # Extract key metrics for last 4-5 years
             revenue_data = []

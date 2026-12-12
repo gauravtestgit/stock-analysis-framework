@@ -45,3 +45,24 @@ class IDataProvider(ABC):
         """Statement history, balance-sheet figures, market data and (lazily)
         analyst estimates for a DCF valuation."""
         pass
+
+    @abstractmethod
+    def get_price_history(self, symbol: str, period: Optional[str] = None,
+                          start: Optional[Any] = None, end: Optional[Any] = None) -> pd.DataFrame:
+        """Daily bars with columns Open, High, Low, Close, Volume, indexed by a
+        timezone-naive date index named 'Date', oldest first. Give either
+        `period` ('1d', '5d', '1mo', '3mo', '6mo', '1y', '2y', '5y', 'max') or a
+        `start`/`end` range (end exclusive). Empty DataFrame if no data."""
+        pass
+
+    @abstractmethod
+    def get_current_price(self, symbol: str) -> Optional[float]:
+        """Latest available price (live if trading, else last close), or None."""
+        pass
+
+    @abstractmethod
+    def get_annual_statements(self, symbol: str) -> Dict[str, pd.DataFrame]:
+        """{'income_statement': df, 'cashflow': df} - annual statements with
+        line items as the index and one column per fiscal-year-end date, most
+        recent first. Missing statements are empty DataFrames."""
+        pass

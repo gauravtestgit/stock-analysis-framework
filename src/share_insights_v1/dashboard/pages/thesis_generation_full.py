@@ -4,7 +4,6 @@ import json
 import requests
 import time
 from datetime import datetime
-import yfinance as yf
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import sys
 import os
@@ -20,6 +19,7 @@ from src.share_insights_v1.services.database.database_service import DatabaseSer
 from src.share_insights_v1.implementations.llm_providers.config_service import LLMConfigService
 from src.share_insights_v1.utils.prompt_loader import ThesisPromptLoader
 from src.share_insights_v1.dashboard.components.disclaimer import show_disclaimer
+from src.share_insights_v1.dashboard.components.market_data import get_data_provider
 from src.share_insights_v1.dashboard.login_page import check_authentication, render_navigation
 from src.share_insights_v1.utils.formatters import format_currency, get_scale_and_label
 from src.share_insights_v1.utils.logging import (
@@ -1501,9 +1501,7 @@ def display_technical_details(data, ticker=None, financial_metrics=None):
     
     if ticker:
         try:
-            import yfinance as yf
-            stock = yf.Ticker(ticker)
-            hist = stock.history(period="2y")
+            hist = get_data_provider().get_price_history(ticker, period="2y")
             
             if not hist.empty:
                 st.markdown("### 📊 Price Chart with Indicators")
@@ -1924,32 +1922,8 @@ def analyze_single_stock(ticker, selected_analyzers=None, llm_manager=None, max_
             st.error(f"Error connecting to API: {str(e)}")
 
 def get_current_price(ticker):
-    """Get current stock price using yfinance with debugging"""
-    try:
-        stock = yf.Ticker(ticker)
-        info = stock.info
-        
-        # Try multiple price sources (including ETF-specific fields)
-        current_price = (info.get('currentPrice') or 
-                        info.get('regularMarketPrice') or 
-                        info.get('navPrice') or  # ETF Net Asset Value
-                        info.get('previousClose') or
-                        info.get('ask') or
-                        info.get('bid') or
-                        info.get('open'))
-        
-        if not current_price:
-            # Try getting price from history as fallback
-            try:
-                hist = stock.history(period='1d')
-                if not hist.empty:
-                    current_price = hist['Close'].iloc[-1]
-            except:
-                pass
-        
-        return current_price
-    except Exception as e:
-        return None
+    """Get current stock price from the data provider"""
+    return get_data_provider().get_current_price(ticker)
 
 def display_detailed_results(ticker, data):
     """Display comprehensive analysis results"""
@@ -1965,7 +1939,6 @@ def display_detailed_results(ticker, data):
     </style>
     """, unsafe_allow_html=True)
     
-    # Get current price from yfinance
     current_price = get_current_price(ticker)
     
     # Header info with current price and timing
@@ -2455,11 +2428,9 @@ def extract_financial_performance_data(ticker, financial_metrics):
             income_stmt = revenue_data_statements.get('annual_income_stmt')
             cashflow = revenue_data_statements.get('cashflow')
         else:
-            # Fallback to direct yfinance call
-            import yfinance as yf
-            stock = yf.Ticker(ticker)
-            income_stmt = stock.financials
-            cashflow = stock.cashflow
+            statements = get_data_provider().get_annual_statements(ticker)
+            income_stmt = statements['income_statement']
+            cashflow = statements['cashflow']
         
         if not income_stmt.empty and len(income_stmt.columns) >= 2:
             # Calculate revenue growth from historical data
@@ -2832,12 +2803,7 @@ def generate_unified_thesis(ticker, components, thesis_type, llm_manager=None, r
             current_price = components['financial_metrics'].get('current_price')
         
         if not current_price:
-            try:
-                import yfinance as yf
-                stock = yf.Ticker(ticker)
-                current_price = stock.info.get('currentPrice') or stock.info.get('regularMarketPrice')
-            except:
-                current_price = 0
+            current_price = get_current_price(ticker) or 0
         
         current_price_str = f"${current_price:.2f}" if current_price else "Unable to obtain current price"
         

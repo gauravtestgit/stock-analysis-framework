@@ -485,6 +485,63 @@ class YahooFinanceProvider(IDataProvider):
             raise
         return info.get('longName') or info.get('shortName') or None
 
+    _OHLCV = ['Open', 'High', 'Low', 'Close', 'Volume']
+
+    def get_price_history(self, symbol: str, period: Optional[str] = None,
+                          start: Optional[Any] = None, end: Optional[Any] = None) -> pd.DataFrame:
+        try:
+            rate_tracker.track_request(symbol)
+            if start is not None or end is not None:
+                hist = yf.Ticker(symbol).history(start=start, end=end)
+            else:
+                hist = yf.Ticker(symbol).history(period=period or '1y')
+        except Exception as e:
+            rate_tracker.check_rate_limit_error(str(e), symbol)
+            raise
+        if hist.empty:
+            return pd.DataFrame(columns=self._OHLCV)
+        hist = hist[[c for c in self._OHLCV if c in hist.columns]].copy()
+        if hist.index.tz is not None:
+            hist.index = hist.index.tz_localize(None)
+        hist.index.name = 'Date'
+        return hist
+
+    def get_current_price(self, symbol: str) -> Optional[float]:
+        try:
+            rate_tracker.track_request(symbol)
+            stock = yf.Ticker(symbol)
+            info = stock.info
+        except Exception as e:
+            rate_tracker.check_rate_limit_error(str(e), symbol)
+            debug_print(f"Error getting price for {symbol}: {e}")
+            return None
+        # navPrice covers ETFs/funds, which often lack currentPrice
+        price = (info.get('currentPrice') or info.get('regularMarketPrice') or
+                 info.get('navPrice') or info.get('previousClose') or
+                 info.get('ask') or info.get('bid') or info.get('open'))
+        if not price:
+            try:
+                hist = stock.history(period='1d')
+                if not hist.empty:
+                    price = hist['Close'].iloc[-1]
+            except Exception:
+                pass
+        return float(price) if price else None
+
+    def get_annual_statements(self, symbol: str) -> Dict[str, pd.DataFrame]:
+        try:
+            rate_tracker.track_request(symbol)
+            stock = yf.Ticker(symbol)
+            income = stock.income_stmt
+            cashflow = stock.cashflow
+        except Exception as e:
+            rate_tracker.check_rate_limit_error(str(e), symbol)
+            raise
+        return {
+            'income_statement': income if income is not None else pd.DataFrame(),
+            'cashflow': cashflow if cashflow is not None else pd.DataFrame(),
+        }
+
     def get_dcf_inputs(self, ticker: str) -> DCFInputs:
         stock = yf.Ticker(ticker)
         try:
