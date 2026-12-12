@@ -4,7 +4,7 @@ import pandas as pd
 from typing import Dict, Any, List, Optional
 from ...interfaces.data_provider import IDataProvider
 from ...models.financial_metrics import FinancialMetrics
-from ...models.dcf_inputs import DCFInputs, ForwardEstimates, AnalystEstimate
+from ...models.dcf_inputs import DCFInputs, ForwardEstimates, AnalystEstimate, BenchmarkPriceHistory
 from ...utils.rate_limit_tracker import rate_tracker
 from ...utils.debug_printer import debug_print
 from ...utils.income_stmt_helpers import REVENUE_KEYS, get_ebitda_row
@@ -578,7 +578,32 @@ class YahooFinanceProvider(IDataProvider):
             market_cap=info.get('marketCap', 0),
             risk_free_rate=self._get_risk_free_rate(),
             forward_estimates_loader=lambda: self._get_forward_estimates(stock, ticker),
+            beta_price_history_loader=lambda: self._get_beta_price_history(ticker, info.get('market')),
         )
+
+    # Broad market index for each Yahoo `info['market']`, used as the
+    # benchmark when regressing beta from prices. Markets not listed get no
+    # price-based beta rather than a comparison against the wrong market.
+    _BETA_BENCHMARKS = {
+        'us_market': '^GSPC',   # S&P 500
+        'au_market': '^AXJO',   # S&P/ASX 200
+        'nz_market': '^NZ50',   # S&P/NZX 50
+    }
+
+    def _get_beta_price_history(self, ticker: str, market: Optional[str]) -> Optional[BenchmarkPriceHistory]:
+        benchmark = self._BETA_BENCHMARKS.get(market)
+        if not benchmark:
+            debug_print(f"No beta benchmark index for {ticker} (market={market})")
+            return None
+        try:
+            stock_close = self.get_price_history(ticker, period='2y')['Close']
+            benchmark_close = self.get_price_history(benchmark, period='2y')['Close']
+        except Exception as e:
+            debug_print(f"Price history for beta unavailable for {ticker}: {e}")
+            return None
+        if stock_close.empty or benchmark_close.empty:
+            return None
+        return BenchmarkPriceHistory(stock_close, benchmark_close, benchmark)
 
     def _get_risk_free_rate(self) -> Optional[float]:
         """10-year US treasury yield (^TNX is quoted in percent)."""

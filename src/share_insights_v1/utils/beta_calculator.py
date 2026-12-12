@@ -1,24 +1,67 @@
-from typing import Optional
+from dataclasses import dataclass
+from typing import Callable, Optional
 
 import numpy as np
 import pandas as pd
 
 from .debug_printer import debug_print
 
+# Regression settings for the price-based beta. Weekly returns over two years
+# is the standard convention (it's Bloomberg's default) - daily returns
+# understate beta for thinly traded stocks, whose prices lag the index.
+MIN_WEEKLY_RETURNS = 52      # at least a year of weekly returns
+MIN_R_SQUARED = 0.10         # below this the index explains almost none of the stock's moves
+# Blume adjustment toward the market beta of 1.0 (the weights Bloomberg uses
+# for "adjusted beta"): raw betas regress toward 1 over time, so this is a
+# better forecast of future beta than the raw regression slope.
+ADJUSTED_BETA_RAW_WEIGHT = 0.67
+
+
+@dataclass
+class RegressionBeta:
+    raw: float
+    adjusted: float
+    r_squared: float
+    weeks: int
+
+
+def regress_beta(stock_close: pd.Series, benchmark_close: pd.Series) -> Optional[RegressionBeta]:
+    """Beta of a stock against a market index from daily closing prices, via
+    ordinary least squares on weekly simple returns. Returns None when there
+    are fewer than MIN_WEEKLY_RETURNS overlapping weeks."""
+    # Keep only days both traded, then take each week's last close so the
+    # two series always measure the same span of time.
+    daily = pd.concat({'stock': stock_close, 'market': benchmark_close}, axis=1, join='inner').dropna()
+    if daily.empty:
+        return None
+    weekly = daily.resample('W-FRI').last().dropna()
+    returns = weekly.pct_change().dropna()
+    if len(returns) < MIN_WEEKLY_RETURNS:
+        return None
+
+    # OLS slope = cov(stock, market) / var(market), both with the same ddof.
+    cov = np.cov(returns['stock'], returns['market'])
+    market_var = cov[1, 1]
+    if market_var == 0:
+        return None
+    raw = cov[0, 1] / market_var
+    r_squared = cov[0, 1] ** 2 / (cov[0, 0] * market_var) if cov[0, 0] > 0 else 0.0
+    adjusted = ADJUSTED_BETA_RAW_WEIGHT * raw + (1 - ADJUSTED_BETA_RAW_WEIGHT) * 1.0
+    return RegressionBeta(raw=float(raw), adjusted=float(adjusted), r_squared=float(r_squared), weeks=len(returns))
+
 
 class BetaCalculator:
-    """Beta with fallbacks: the provider-reported beta, then an industry
-    average, then a sector average, then an estimate from company
-    characteristics, then the market beta of 1.0.
+    """Beta with fallbacks: the provider-reported beta, then a beta regressed
+    from two years of weekly prices against the stock's home market index,
+    then an industry average, then a sector average, then an estimate from
+    company characteristics, then the market beta of 1.0.
 
-    There used to be a step between the reported beta and the industry
-    average that regressed 2 years of prices against ^GSPC, but it read an
-    'Adj Close' column yfinance no longer returns, so it always returned None
-    and the chain fell through to the industry average anyway.
+    After get_beta_with_fallbacks(), `source` names the step that was used.
     """
 
     def __init__(self, symbol: str, reported_beta: Optional[float], industry: str, sector: str,
-                 market_cap: float, debt_to_equity_pct: float, net_income: Optional[pd.Series]):
+                 market_cap: float, debt_to_equity_pct: float, net_income: Optional[pd.Series],
+                 price_history_loader: Optional[Callable] = None):
         self.symbol = symbol
         self.reported_beta = reported_beta
         self.industry = industry
@@ -26,6 +69,10 @@ class BetaCalculator:
         self.market_cap = market_cap
         self.debt_to_equity_pct = debt_to_equity_pct
         self.net_income = net_income
+        # Called only if the reported beta is unusable, since it costs two
+        # price-history requests. Returns a BenchmarkPriceHistory or None.
+        self.price_history_loader = price_history_loader
+        self.source = None
 
     def get_beta_with_fallbacks(self):
         debug_print(f"Getting beta for {self.symbol}...")
@@ -34,26 +81,65 @@ class BetaCalculator:
         debug_print(f"  reported beta: {beta}")
         if beta is not None and self.is_valid_beta(beta):
             debug_print(f"✓ Using reported beta: {beta:.3f}")
+            self.source = 'reported'
+            return beta
+
+        beta = self.calculate_beta_from_prices()
+        if beta is not None:
+            debug_print(f"✓ Using price-regression beta: {beta:.3f}")
+            self.source = 'price_regression'
             return beta
 
         beta = self.get_industry_beta()
         if beta is not None:
             debug_print(f"✓ Using industry average beta: {beta:.3f}")
+            self.source = 'industry_average'
             return beta
 
         beta = self.get_sector_beta()
         if beta is not None:
             debug_print(f"✓ Using sector average beta: {beta:.3f}")
+            self.source = 'sector_average'
             return beta
 
         beta = self.estimate_beta_from_characteristics()
         if beta is not None:
             debug_print(f"✓ Using characteristics-based beta: {beta:.3f}")
+            self.source = 'characteristics'
             return beta
 
         default_beta = 1.0
         debug_print(f"⚠️  Using default market beta: {default_beta}")
+        self.source = 'default'
         return default_beta
+
+    def calculate_beta_from_prices(self) -> Optional[float]:
+        """Adjusted beta from regress_beta(), or None if there's no price
+        history, too little of it, too weak a fit, or an implausible result."""
+        if self.price_history_loader is None:
+            return None
+        try:
+            history = self.price_history_loader()
+        except Exception as e:
+            debug_print(f"  price history failed: {str(e)[:50]}...")
+            return None
+        if history is None:
+            debug_print("  no price history / benchmark for regression")
+            return None
+
+        result = regress_beta(history.stock_close, history.benchmark_close)
+        if result is None:
+            debug_print(f"  fewer than {MIN_WEEKLY_RETURNS} weeks of overlapping prices vs {history.benchmark_symbol}")
+            return None
+        debug_print(f"  vs {history.benchmark_symbol}: raw {result.raw:.3f}, adjusted {result.adjusted:.3f}, "
+                    f"R² {result.r_squared:.3f}, {result.weeks} weeks")
+        if result.r_squared < MIN_R_SQUARED:
+            debug_print(f"  R² below {MIN_R_SQUARED} - regression rejected")
+            return None
+        if not self.is_valid_beta(result.adjusted):
+            debug_print("  adjusted beta outside valid range - regression rejected")
+            return None
+        return result.adjusted
 
     def get_reported_beta(self):
         try:
