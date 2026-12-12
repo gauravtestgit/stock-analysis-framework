@@ -14,15 +14,6 @@ from ...utils.prompt_formatter import PromptFormatter
 from ...utils.debug_printer import debug_print
 from ...utils.json_extractor import extract_json_from_llm_response
 
-# Yahoo's news relatedTickers tags dual-class shares under only one symbol of the
-# pair (confirmed for GOOG/GOOGL - every Alphabet article comes back tagged 'GOOG'
-# even when searching 'GOOGL'), so _get_recent_news's relevance filter below needs
-# to accept either symbol for tickers with a known counterpart.
-_DUAL_CLASS_TICKERS = {
-    'GOOG': {'GOOGL'},
-    'GOOGL': {'GOOG'},
-}
-
 class NewsSentimentAnalyzer(IAnalyzer):
     """Enhanced news sentiment analyzer with recent developments tracking"""
     
@@ -89,86 +80,20 @@ class NewsSentimentAnalyzer(IAnalyzer):
         return True
     
     def _get_recent_news(self, ticker: str, company_info: Dict[str, Any]) -> Optional[List[Dict]]:
-        """Get recent news using yfinance.
-
-        yf.Ticker(ticker).news started returning an empty list for every ticker
-        market-wide around early October 2026 (confirmed: AAPL/MSFT/TSLA/SPY/UBER all
-        empty, no exception raised - a Yahoo-side endpoint change/removal, not a
-        ticker-specific or data-quality issue). yf.Search(ticker, news_count=...).news
-        still works and returns real articles, confirmed against a known yfinance
-        GitHub issue reporting the same break and the same workaround. Its schema is
-        flat (title/publisher/link/providerPublishTime/relatedTickers) rather than the
-        old nested content/provider/canonicalUrl structure - mapped below. It has no
-        summary/description field at all (unlike the old schema, where it was only a
-        fallback for when scraping is disabled/fails anyway), so that gap only shows up
-        when enable_web_scraping is off or a given article's page can't be scraped.
+        """Get recent news from the data provider. Articles carry no
+        summary/description, so that gap only shows up when
+        enable_web_scraping is off or a given article's page can't be scraped.
         """
 
         try:
-            import yfinance as yf
-
-            # yf.Search's news query doesn't match on a full exchange-suffixed ticker
-            # (confirmed: 'ANZ.AX', 'CBA.AX', 'BHP.AX', 'FPH.NZ' all return zero results
-            # as search strings) - it needs the bare base symbol. Yahoo's own relatedTickers
-            # tagging still uses the full suffixed form though (confirmed: searching 'ANZ'
-            # returns articles tagged 'ANZ.AX'), so only the query is stripped - the
-            # relevance filter below still matches against the original, full ticker.
-            search_query = ticker.rsplit('.', 1)[0] if '.' in ticker else ticker
-
-            # Over-fetch since some results get filtered out below for not actually
-            # being about this ticker (yf.Search is a general search, not scoped to
-            # one ticker's own news feed the way the old Ticker.news was).
-            search = yf.Search(search_query, news_count=self.max_articles * 3)
-            news_data = search.news
-
-            if not news_data:
+            news_items = self.data_provider.get_news(ticker, self.max_articles)
+            if not news_items:
                 debug_print(f"No news found for {ticker}")
                 return None
 
-            # Keep only articles yfinance itself tags as actually about this ticker.
-            # Dual-class shares are tagged under only one of the two symbols (confirmed:
-            # GOOGL's news all comes back tagged 'GOOG', never 'GOOGL') so an exact-match
-            # filter drops every article for the untagged class - accept either symbol.
-            accepted_tickers = {ticker.upper()} | _DUAL_CLASS_TICKERS.get(ticker.upper(), set())
-
-            # Cross-exchange dual listings have the same gap (confirmed: ANZ.NZ's news
-            # all comes back tagged 'ANZ.AX', never 'ANZ.NZ' - same company, Australia's
-            # ASX is Yahoo's canonical tag for it). Accept a relatedTicker with the same
-            # base symbol on a different suffix too - but only when it's ALSO suffixed,
-            # otherwise this would match a same-named bare ticker on a totally unrelated
-            # exchange (confirmed: NZX's 'FPH' base symbol collides with the unrelated
-            # NYSE-listed Five Point Holdings, which is untagged/bare 'FPH').
-            ticker_base = ticker.upper().rsplit('.', 1)[0] if '.' in ticker.upper() else None
-
-            def _is_relevant(n):
-                related = n.get('relatedTickers') or []
-                if accepted_tickers & set(related):
-                    return True
-                if ticker_base:
-                    return any('.' in r and r.rsplit('.', 1)[0] == ticker_base for r in related)
-                return False
-
-            news_data = [n for n in news_data if _is_relevant(n)]
-            if not news_data:
-                debug_print(f"No news found for {ticker} after relatedTickers filtering")
-                return None
-
-            # Sort news by date (newest first) before limiting
-            try:
-                news_data_sorted = sorted(
-                    news_data,
-                    key=lambda x: x.get('providerPublishTime', 0),
-                    reverse=True
-                )
-            except Exception as e:
-                debug_print(f"Warning: Could not sort news by date for {ticker}: {e}")
-                news_data_sorted = news_data  # Use unsorted if sorting fails
-
             processed_news = []
-            # Limit to configured number of articles for processing (now sorted by date)
-            for news_item in news_data_sorted[:self.max_articles]:
-                # providerPublishTime is a Unix timestamp, not the old schema's ISO pubDate string
-                publish_time = news_item.get('providerPublishTime')
+            for news_item in news_items:
+                publish_time = news_item.get('published_at')
                 if publish_time:
                     try:
                         news_date = datetime.fromtimestamp(publish_time).strftime('%Y-%m-%d')
@@ -178,7 +103,7 @@ class NewsSentimentAnalyzer(IAnalyzer):
                     news_date = datetime.now().strftime('%Y-%m-%d')
 
                 source = news_item.get('publisher', 'Unknown')
-                url = news_item.get('link', '')
+                url = news_item.get('url', '')
                 title = news_item.get('title', 'No title')
 
                 # Try to get full article content only if web scraping is enabled

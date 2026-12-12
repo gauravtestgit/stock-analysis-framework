@@ -1073,17 +1073,17 @@ Respond with JSON:
         real competitor (e.g. "Danone S.A." / "Anheuser-Busch InBev" /
         "Heineken N.V.") had its ticker resolve correctly on one run and
         come back null on another, even with the company correctly named
-        both times - most likely the live yfinance+name-similarity check
+        both times - most likely the live name-lookup+similarity check
         below being sensitive to small wording differences in how the LLM
         happened to phrase the name that call.
 
-        For anything not in that list, falls back to a live yfinance
+        For anything not in that list, falls back to a live company-name
         lookup cross-checked against the LLM's claimed name - confirmed
         directly the LLM will supply a wrong ticker with full confidence
         (Tidewater given as "TDE" instead of the real "TDW") or a ticker
         for a completely different company sharing similar words in its
         name ("American Marine Transportation" given ticker "AMT" - which
-        is American Tower Corporation). yfinance resolving to a real
+        is American Tower Corporation). The ticker resolving to a real
         company isn't enough on its own to accept the ticker - the
         resolved company name is also cross-checked against the LLM's
         claimed name, since a wrong-but-real ticker (like AMT) would
@@ -1094,7 +1094,6 @@ Respond with JSON:
         shown as two rows.
         """
         import difflib
-        import yfinance as yf
 
         deduped: List[Dict[str, Any]] = []
         seen_names = set()
@@ -1117,8 +1116,7 @@ Respond with JSON:
                 continue
             ticker = ticker.strip().upper()
             try:
-                info = yf.Ticker(ticker).info
-                resolved_name = info.get('longName') or info.get('shortName') or ''
+                resolved_name = self.data_provider.get_company_name(ticker) or ''
                 claimed_norm = self._normalize_company_name(comp.get('name', ''))
                 resolved_norm = self._normalize_company_name(resolved_name)
                 similarity = difflib.SequenceMatcher(None, claimed_norm, resolved_norm).ratio() if claimed_norm and resolved_norm else 0
@@ -1775,13 +1773,11 @@ so do not include a ticker_symbol field.
         gets an explicit confirmation_flag rather than being shown as if it
         supports the driver either way.
         """
-        import yfinance as yf
         import pandas as pd
 
         stock_returns = None
         try:
-            stock_hist = yf.Ticker(ticker).history(period='3mo')
-            stock_returns = stock_hist['Close'].pct_change().dropna()
+            stock_returns = self.data_provider.get_close_history(ticker, '3mo').pct_change().dropna()
         except Exception as e:
             debug_print(f"[BM_DEBUG] Could not fetch {ticker}'s own price history for driver correlation: {e}")
 
@@ -1803,8 +1799,8 @@ so do not include a ticker_symbol field.
             if not symbol:
                 continue
             try:
-                hist = yf.Ticker(symbol).history(period='3mo')
-                closes = hist['Close'].dropna()
+                close_history = self.data_provider.get_close_history(symbol, '3mo')
+                closes = close_history.dropna()
                 if len(closes) < 2:
                     continue
                 start_price, end_price = float(closes.iloc[0]), float(closes.iloc[-1])
@@ -1812,7 +1808,7 @@ so do not include a ticker_symbol field.
                 driver['price_change_3mo_pct'] = ((end_price - start_price) / start_price * 100) if start_price else None
 
                 if stock_returns is not None and len(stock_returns) >= 5:
-                    driver_returns = hist['Close'].pct_change().dropna()
+                    driver_returns = close_history.pct_change().dropna()
                     aligned = pd.concat(
                         [stock_returns.rename('stock'), driver_returns.rename('driver')], axis=1, join='inner'
                     ).dropna()
