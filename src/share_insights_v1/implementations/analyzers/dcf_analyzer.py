@@ -1,6 +1,8 @@
 from typing import Dict, Any, Optional
 from ...interfaces.analyzer import IAnalyzer
+from ...interfaces.data_provider import IDataProvider
 from ...models.company import CompanyType
+from ...models.dcf_inputs import DCFInputs
 from ..calculators import dcf_yf_new as dcf_yf
 from ...config.config import FinanceConfig
 from ...utils.debug_printer import debug_print
@@ -15,15 +17,19 @@ class DCFAnalyzer(IAnalyzer):
     Case, unchanged - scenarios are nested under result['scenarios'].
     """
 
-    def __init__(self, config: Optional[FinanceConfig] = None, run_preset_scenarios: bool = True):
+    def __init__(self, config: Optional[FinanceConfig] = None, run_preset_scenarios: bool = True,
+                 data_provider: Optional[IDataProvider] = None):
         self.config = config if config is not None else FinanceConfig()
         # Bull/Bear/Rate-Shock cost extra compute (cheap, no new network calls -
-        # they reuse the same shared ticker object as Base Case) but Forward
-        # Guidance adds 3 genuinely separate yfinance calls (earnings_estimate/
-        # revenue_estimate/growth_estimates) per stock. Batch runs only ever read
-        # the top-level (base-case) predicted_price, never result['scenarios'],
-        # so this lets batch skip all 4 preset scenarios and keep just Base Case.
+        # they reuse the same DCF inputs as Base Case) but Forward Guidance adds
+        # 3 genuinely separate analyst-estimate requests per stock. Batch runs
+        # only ever read the top-level (base-case) predicted_price, never
+        # result['scenarios'], so this lets batch skip all 4 preset scenarios.
         self.run_preset_scenarios = run_preset_scenarios
+        if data_provider is None:
+            from ..data_providers.yahoo_provider import YahooFinanceProvider
+            data_provider = YahooFinanceProvider()
+        self.data_provider = data_provider
 
     def analyze(self, ticker: str, data: Dict[str, Any]) -> Dict[str, Any]:
         """Perform DCF analysis using original dcf_yf functions"""
@@ -52,21 +58,21 @@ class DCFAnalyzer(IAnalyzer):
             # Pass company type for risk adjustments
             base_tmp_config.company_type = company_type
 
-            # Build the ticker once and reuse it across every scenario run below -
-            # yfinance lazily caches .info/.cashflow/.income_stmt per-instance, so
-            # this avoids re-fetching the same data 4-5x for one analysis
-            import yfinance as yf
-            ticker_obj = yf.Ticker(ticker)
+            # Fetched once and reused across every scenario run below
+            try:
+                inputs = self.data_provider.get_dcf_inputs(ticker)
+            except Exception as e:
+                raise Exception(f"DCF calculation failed: {e}")
 
             base = self._run_scenario(
-                ticker, ticker_obj, base_tmp_config, metrics, company_type,
+                ticker, inputs, base_tmp_config, metrics, company_type,
                 sector, industry, quality_grade, overrides={}
             )
 
             scenarios = {'base_case': base}
             if self.run_preset_scenarios:
                 scenarios.update(self._run_preset_scenarios(
-                    ticker, ticker_obj, base_tmp_config, metrics, company_type,
+                    ticker, inputs, base_tmp_config, metrics, company_type,
                     sector, industry, quality_grade, base
                 ))
 
@@ -75,7 +81,7 @@ class DCFAnalyzer(IAnalyzer):
                 try:
                     custom_cfg = base_tmp_config.with_overrides(**dcf_overrides)
                     scenarios['custom'] = self._run_scenario(
-                        ticker, ticker_obj, custom_cfg, metrics, company_type,
+                        ticker, inputs, custom_cfg, metrics, company_type,
                         sector, industry, quality_grade, overrides=dcf_overrides
                     )
                 except Exception as e:
@@ -90,7 +96,7 @@ class DCFAnalyzer(IAnalyzer):
         except Exception as e:
             return {'error': str(e)}
 
-    def _run_preset_scenarios(self, ticker: str, ticker_obj, base_tmp_config: FinanceConfig,
+    def _run_preset_scenarios(self, ticker: str, inputs: DCFInputs, base_tmp_config: FinanceConfig,
                              metrics: Dict[str, Any], company_type, sector: str, industry: str,
                              quality_grade: str, base: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
         """Compute the automatic Bull/Bear/Rate-Shock scenarios. Each runs independently
@@ -142,7 +148,7 @@ class DCFAnalyzer(IAnalyzer):
             try:
                 cfg = base_tmp_config.with_overrides(**overrides)
                 results[name] = self._run_scenario(
-                    ticker, ticker_obj, cfg, metrics, company_type,
+                    ticker, inputs, cfg, metrics, company_type,
                     sector, industry, quality_grade, overrides=overrides
                 )
             except Exception as e:
@@ -150,12 +156,12 @@ class DCFAnalyzer(IAnalyzer):
                 results[name] = {'error': str(e)}
         return results
 
-    def _run_scenario(self, ticker: str, ticker_obj, cfg: FinanceConfig, metrics: Dict[str, Any],
+    def _run_scenario(self, ticker: str, inputs: DCFInputs, cfg: FinanceConfig, metrics: Dict[str, Any],
                      company_type, sector: str, industry: str, quality_grade: str,
                      overrides: Dict[str, Any]) -> Dict[str, Any]:
         """Run one DCF scenario against an adjusted config and shape the result -
         this is the exact logic the analyzer always ran, now reusable per-scenario."""
-        dcf_calcuations = dcf_yf.get_share_price(ticker_symbol=ticker, config=cfg, ticker=ticker_obj)
+        dcf_calcuations = dcf_yf.get_share_price(ticker_symbol=ticker, config=cfg, inputs=inputs)
         share_price = dcf_calcuations.get('share_price', 0) or 0
         equity_value = dcf_calcuations.get('equity_value', 0) or 0
 

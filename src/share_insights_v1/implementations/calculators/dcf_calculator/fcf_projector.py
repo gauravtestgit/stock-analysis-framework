@@ -1,17 +1,25 @@
 from typing import List
 from ....utils.debug_printer import debug_print
-from ....utils.income_stmt_helpers import get_ebitda_row
+from ....models.dcf_inputs import DCFInputs
+
+
+def _latest(row, name: str):
+    """Most recent reported value (may be NaN), raising KeyError like a
+    missing statement line would."""
+    if row is None:
+        raise KeyError(name)
+    return row.iloc[0]
+
 
 class FCFProjector:
     """Handles free cash flow projections and present value calculations"""
-    
+
     def __init__(self):
         pass
-    
-    def project_cash_flows(self, ticker, fcf_cagr: float, years: int = 5) -> List[float]:
+
+    def project_cash_flows(self, inputs: DCFInputs, fcf_cagr: float, years: int = 5) -> List[float]:
         """Project future free cash flows"""
-        cashflow = ticker.cashflow
-        fcf_ending = cashflow.loc['Free Cash Flow'].iloc[0]
+        fcf_ending = _latest(inputs.fcf_row, 'Free Cash Flow')
         
         projected_fcf = []
         for i in range(1, years + 1):
@@ -46,12 +54,12 @@ class FCFProjector:
         debug_print(f'PV Terminal Value: ${pv_terminal:,.0f}')
         return pv_terminal
     
-    def project_future_metric(self, ticker, metric_name: str, cagr: float, years: int) -> float:
+    def project_future_metric(self, inputs: DCFInputs, metric_name: str, cagr: float, years: int) -> float:
         """Project future value of any metric (FCF, EBITDA, etc.)"""
         if metric_name.upper() == 'FCF':
-            current_value = ticker.cashflow.loc['Free Cash Flow'].iloc[0]
+            current_value = _latest(inputs.fcf_row, 'Free Cash Flow')
         elif metric_name.upper() == 'EBITDA':
-            current_value = get_ebitda_row(ticker.income_stmt).iloc[0]
+            current_value = _latest(inputs.ebitda_row, 'EBITDA')
         else:
             raise ValueError(f"Unsupported metric: {metric_name}")
         

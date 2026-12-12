@@ -49,7 +49,7 @@ class AnalysisService:
         )
         
         # Register quantitative analyzers
-        orchestrator.register_analyzer(AnalysisType.DCF, DCFAnalyzer())
+        orchestrator.register_analyzer(AnalysisType.DCF, DCFAnalyzer(data_provider=self.data_provider))
         orchestrator.register_analyzer(AnalysisType.TECHNICAL, TechnicalAnalyzer())
         orchestrator.register_analyzer(AnalysisType.COMPARABLE, ComparableAnalyzer())
         orchestrator.register_analyzer(AnalysisType.STARTUP, StartupAnalyzer())
@@ -201,7 +201,7 @@ class AnalysisService:
             )
             
             # Register analyzers with shared LLM manager
-            orchestrator.register_analyzer(AnalysisType.DCF, DCFAnalyzer())
+            orchestrator.register_analyzer(AnalysisType.DCF, DCFAnalyzer(data_provider=self.data_provider))
             orchestrator.register_analyzer(AnalysisType.TECHNICAL, TechnicalAnalyzer())
             orchestrator.register_analyzer(AnalysisType.COMPARABLE, ComparableAnalyzer())
             orchestrator.register_analyzer(AnalysisType.STARTUP, StartupAnalyzer())
@@ -250,7 +250,7 @@ class AnalysisService:
         
         # Analyzer mapping with LLM manager support
         analyzer_map = {
-            'dcf': (AnalysisType.DCF, DCFAnalyzer()),
+            'dcf': (AnalysisType.DCF, DCFAnalyzer(data_provider=self.data_provider)),
             'technical': (AnalysisType.TECHNICAL, TechnicalAnalyzer()),
             'comparable': (AnalysisType.COMPARABLE, ComparableAnalyzer()),
             'startup': (AnalysisType.STARTUP, StartupAnalyzer()),
@@ -376,7 +376,7 @@ class AnalysisService:
             }
 
             loop = asyncio.get_event_loop()
-            result = await loop.run_in_executor(None, DCFAnalyzer().analyze, ticker, analysis_data)
+            result = await loop.run_in_executor(None, DCFAnalyzer(data_provider=self.data_provider).analyze, ticker, analysis_data)
 
             if 'error' in result:
                 return {'error': result['error']}

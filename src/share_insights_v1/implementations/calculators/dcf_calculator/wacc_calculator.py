@@ -1,19 +1,19 @@
 from typing import Dict
 from ....utils.debug_printer import debug_print
-from ....utils import beta_calculator
+from ....utils.beta_calculator import BetaCalculator
 from ....config.config import FinanceConfig
-import yfinance as yf
+from ....models.dcf_inputs import DCFInputs
 
 class WACCCalculator:
     """Handles WACC and cost of capital calculations"""
-    
+
     def __init__(self, config: FinanceConfig = None):
         self.config = config or FinanceConfig()
-    
-    def calculate_wacc(self, ticker) -> Dict:
+
+    def calculate_wacc(self, inputs: DCFInputs) -> Dict:
         """Calculate WACC with all components"""
-        cost_equity, risk_free_rate = self._calculate_cost_of_equity(ticker)
-        debt_to_equity = ticker.info.get('debtToEquity', 0) / 100
+        cost_equity, risk_free_rate = self._calculate_cost_of_equity(inputs)
+        debt_to_equity = inputs.debt_to_equity_pct / 100
 
         debug_print(f'Cost of Equity: {cost_equity}')
         debug_print(f'Debt to Equity: {debt_to_equity:.2f}')
@@ -40,22 +40,29 @@ class WACCCalculator:
             'debt_weight': debt_weight
         }
 
-    def _calculate_cost_of_equity(self, ticker):
+    def _calculate_cost_of_equity(self, inputs: DCFInputs):
         """Calculate cost of equity using CAPM. Returns (cost_equity, risk_free_rate)."""
-        beta = beta_calculator.BetaCalculator(ticker_symbol=ticker.info.get('symbol')).get_beta_with_fallbacks()
-        risk_free_rate = self._get_risk_free_rate()
+        income_stmt = inputs.income_statement
+        net_income = income_stmt.loc['Net Income'] if not income_stmt.empty and 'Net Income' in income_stmt.index else None
+        beta = BetaCalculator(
+            symbol=inputs.symbol,
+            reported_beta=inputs.beta,
+            industry=inputs.industry,
+            sector=inputs.sector,
+            market_cap=inputs.market_cap,
+            debt_to_equity_pct=inputs.debt_to_equity_pct,
+            net_income=net_income,
+        ).get_beta_with_fallbacks()
+        risk_free_rate = self._get_risk_free_rate(inputs)
 
         cost_equity = risk_free_rate + beta * (self.config.market_return - risk_free_rate)
         return cost_equity, risk_free_rate
 
-    def _get_risk_free_rate(self, ticker_symbol: str = '^TNX') -> float:
-        """Get risk-free rate from 10-year treasury, or a scenario override if configured"""
+    def _get_risk_free_rate(self, inputs: DCFInputs) -> float:
+        """Risk-free rate from the 10-year treasury, or a scenario override if configured"""
         if self.config.risk_free_rate_override is not None:
             return self.config.risk_free_rate_override
-        try:
-            treasury = yf.Ticker(ticker_symbol)
-            risk_free_rate = treasury.info['previousClose'] / 100
-            return risk_free_rate
-        except:
+        if inputs.risk_free_rate is None:
             debug_print("Warning: Could not fetch risk-free rate, using default")
             return 0.04  # Default 4%
+        return inputs.risk_free_rate

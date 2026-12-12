@@ -73,7 +73,7 @@ def test_new_dcf_architecture():
         tmp_config.company_type = company_type
         
         # Use new architecture with clean interface
-        result = get_share_price(ticker, tmp_config)
+        result = get_share_price(ticker, tmp_config, yp.get_dcf_inputs(ticker))
         
         print("✅ New DCF Architecture Results:")
         print(f"Share Price: ${result['share_price']:.2f}")
@@ -155,7 +155,7 @@ def test_comparison_with_stable_company():
         # Pass company type for risk adjustments
         tmp_config.company_type = company_type
         
-        result = get_share_price(ticker, tmp_config)
+        result = get_share_price(ticker, tmp_config, yp.get_dcf_inputs(ticker))
         
         print("✅ Stable Company Results:")
         print(f"Share Price: ${result['share_price']:.2f}")

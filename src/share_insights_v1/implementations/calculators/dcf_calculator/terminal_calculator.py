@@ -9,13 +9,13 @@ class TerminalCalculator:
     def __init__(self, config: FinanceConfig = None):
         self.config = config or FinanceConfig()
 
-    def calculate_terminal_value(self, fcf_future: float, ebitda_future: float, 
-                               wacc: float, ticker) -> Dict:
+    def calculate_terminal_value(self, fcf_future: float, ebitda_future: float,
+                               wacc: float, ev_to_ebitda: Optional[float]) -> Dict:
         """Calculate terminal value using hybrid approach"""
-        
+
         # Calculate both methods
         perpetuity_value = self._perpetuity_growth_method(fcf_future, wacc)
-        multiple_value = self._ebitda_multiple_method(ticker, ebitda_future)
+        multiple_value = self._ebitda_multiple_method(ev_to_ebitda, ebitda_future)
         
         # Get average
         average_value = self._get_weighted_average(perpetuity_value, multiple_value)
@@ -24,7 +24,7 @@ class TerminalCalculator:
             'terminal_value_pg': perpetuity_value,
             'terminal_value_ebitda_multiple': multiple_value,
             'average_terminal_value': average_value,
-            'ev_ebitda_multiple_used': self._get_ebitda_multiple_used(ticker)
+            'ev_ebitda_multiple_used': self._get_ebitda_multiple_used(ev_to_ebitda)
         }
     
     def apply_terminal_caps(self, terminal_value: float, pv_fcf: float) -> Dict:
@@ -107,18 +107,16 @@ class TerminalCalculator:
         debug_print(f"Terminal Value Perpetuity Growth: ${terminal_value_pg:,.0f}")
         return terminal_value_pg
     
-    def _get_ebitda_multiple_used(self, ticker) -> float:
+    def _get_ebitda_multiple_used(self, ev_to_ebitda: Optional[float]) -> float:
         """Get the actual EV/EBITDA multiple used in calculations"""
-        ev_ebitda_multiple = ticker.info.get('enterpriseToEbitda', self.config.default_ev_ebitda_multiple)
-        
-        if ev_ebitda_multiple is None or ev_ebitda_multiple <= 0 or ev_ebitda_multiple > 25:
+        if ev_to_ebitda is None or ev_to_ebitda <= 0 or ev_to_ebitda > 25:
             return self.config.default_ev_ebitda_multiple
         else:
-            return ev_ebitda_multiple
-    
-    def _ebitda_multiple_method(self, ticker, ebitda_future: float) -> float:
+            return ev_to_ebitda
+
+    def _ebitda_multiple_method(self, ev_to_ebitda: Optional[float], ebitda_future: float) -> float:
         """Calculate terminal value using EBITDA multiple"""
-        ev_ebitda_multiple = self._get_ebitda_multiple_used(ticker)
+        ev_ebitda_multiple = self._get_ebitda_multiple_used(ev_to_ebitda)
         
         if ev_ebitda_multiple == self.config.default_ev_ebitda_multiple:
             debug_print(f"Warning: Using default EV/EBITDA multiple {ev_ebitda_multiple}x")
