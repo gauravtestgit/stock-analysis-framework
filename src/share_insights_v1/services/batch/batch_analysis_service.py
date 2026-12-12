@@ -48,7 +48,7 @@ class BatchAnalysisService:
             llm_manager = LLMManager()  # Fallback to legacy
         
         # Register quantitative analyzers
-        self.orchestrator.register_analyzer(AnalysisType.DCF, DCFAnalyzer(self.config))
+        self.orchestrator.register_analyzer(AnalysisType.DCF, DCFAnalyzer(self.config, data_provider=self.data_provider))
         self.orchestrator.register_analyzer(AnalysisType.TECHNICAL, TechnicalAnalyzer())
         self.orchestrator.register_analyzer(AnalysisType.COMPARABLE, ComparableAnalyzer(self.config))
         self.orchestrator.register_analyzer(AnalysisType.STARTUP, StartupAnalyzer(self.config))

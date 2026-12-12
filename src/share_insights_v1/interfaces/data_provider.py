@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
 from typing import Dict, Any, List, Optional
 import pandas as pd
+from ..models.dcf_inputs import DCFInputs
 
 class IDataProvider(ABC):
     """Interface for financial data providers"""
@@ -37,4 +38,10 @@ class IDataProvider(ABC):
     @abstractmethod
     def get_company_name(self, symbol: str) -> Optional[str]:
         """The company's name for this symbol, or None if it can't be resolved."""
+        pass
+
+    @abstractmethod
+    def get_dcf_inputs(self, ticker: str) -> DCFInputs:
+        """Statement history, balance-sheet figures, market data and (lazily)
+        analyst estimates for a DCF valuation."""
         pass

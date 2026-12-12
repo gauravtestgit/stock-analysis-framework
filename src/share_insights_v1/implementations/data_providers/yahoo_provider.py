@@ -4,9 +4,10 @@ import pandas as pd
 from typing import Dict, Any, List, Optional
 from ...interfaces.data_provider import IDataProvider
 from ...models.financial_metrics import FinancialMetrics
+from ...models.dcf_inputs import DCFInputs, ForwardEstimates, AnalystEstimate
 from ...utils.rate_limit_tracker import rate_tracker
 from ...utils.debug_printer import debug_print
-from ...utils.income_stmt_helpers import REVENUE_KEYS
+from ...utils.income_stmt_helpers import REVENUE_KEYS, get_ebitda_row
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 # Suppress noisy yfinance/urllib3 logs (HTTP 401, 404, delisted warnings)
@@ -483,3 +484,87 @@ class YahooFinanceProvider(IDataProvider):
             rate_tracker.check_rate_limit_error(str(e), symbol)
             raise
         return info.get('longName') or info.get('shortName') or None
+
+    def get_dcf_inputs(self, ticker: str) -> DCFInputs:
+        stock = yf.Ticker(ticker)
+        try:
+            rate_tracker.track_request(ticker)
+            info = stock.info
+            cashflow = stock.cashflow
+            income_stmt = stock.income_stmt
+        except Exception as e:
+            rate_tracker.check_rate_limit_error(str(e), ticker)
+            raise
+
+        fcf_row = None
+        if cashflow is not None and not cashflow.empty and 'Free Cash Flow' in cashflow.index:
+            fcf_row = cashflow.loc['Free Cash Flow']
+        try:
+            ebitda_row = get_ebitda_row(income_stmt)
+        except KeyError:
+            ebitda_row = None
+
+        return DCFInputs(
+            symbol=info.get('symbol') or ticker,
+            fcf_row=fcf_row,
+            ebitda_row=ebitda_row,
+            income_statement=income_stmt if income_stmt is not None else pd.DataFrame(),
+            total_debt=info.get('totalDebt', 0) or 0,
+            total_cash=info.get('totalCash', 0) or 0,
+            shares_outstanding=info.get('sharesOutstanding', 0),
+            previous_close=info.get('previousClose', 0),
+            debt_to_equity_pct=info.get('debtToEquity', 0),
+            ev_to_ebitda=info.get('enterpriseToEbitda'),
+            beta=info.get('beta'),
+            sector=info.get('sector', ''),
+            industry=info.get('industry', ''),
+            market_cap=info.get('marketCap', 0),
+            risk_free_rate=self._get_risk_free_rate(),
+            forward_estimates_loader=lambda: self._get_forward_estimates(stock, ticker),
+        )
+
+    def _get_risk_free_rate(self) -> Optional[float]:
+        """10-year US treasury yield (^TNX is quoted in percent)."""
+        try:
+            rate_tracker.track_request('^TNX')
+            return yf.Ticker('^TNX').info['previousClose'] / 100
+        except Exception as e:
+            rate_tracker.check_rate_limit_error(str(e), '^TNX')
+            return None
+
+    def _get_forward_estimates(self, stock: yf.Ticker, ticker: str) -> ForwardEstimates:
+        def _num(value):
+            return None if value is None or pd.isna(value) else float(value)
+
+        def _next_year(attr: str) -> Optional[AnalystEstimate]:
+            try:
+                rate_tracker.track_request(ticker)
+                df = getattr(stock, attr)
+                if df is None or df.empty or '+1y' not in df.index:
+                    return None
+                row = df.loc['+1y']
+                return AnalystEstimate(
+                    growth=_num(row.get('growth')),
+                    average=_num(row.get('avg')),
+                    analyst_count=_num(row.get('numberOfAnalysts')),
+                )
+            except Exception as e:
+                rate_tracker.check_rate_limit_error(str(e), ticker)
+                debug_print(f"Forward estimate lookup failed for {attr}: {e}")
+                return None
+
+        long_term_growth = None
+        try:
+            rate_tracker.track_request(ticker)
+            growth_df = stock.growth_estimates
+            if growth_df is not None and not growth_df.empty and 'LTG' in growth_df.index:
+                long_term_growth = _num(growth_df.loc['LTG'].get('stockTrend'))
+        except Exception as e:
+            rate_tracker.check_rate_limit_error(str(e), ticker)
+            debug_print(f"Long-term growth estimate lookup failed: {e}")
+
+        return ForwardEstimates(
+            eps_next_year=_next_year('earnings_estimate'),
+            revenue_next_year=_next_year('revenue_estimate'),
+            long_term_growth=long_term_growth,
+        )

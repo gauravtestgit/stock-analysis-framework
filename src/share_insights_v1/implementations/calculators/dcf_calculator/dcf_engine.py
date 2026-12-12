@@ -5,6 +5,7 @@ from .wacc_calculator import WACCCalculator
 from .fcf_projector import FCFProjector
 from ....utils.debug_printer import debug_print
 from ....config.config import FinanceConfig
+from ....models.dcf_inputs import DCFInputs
 
 class DCFEngine:
     """Main DCF calculation engine orchestrating all components"""
@@ -16,20 +17,9 @@ class DCFEngine:
         self.wacc_calc = WACCCalculator(config)
         self.fcf_projector = FCFProjector()
     
-    def calculate_dcf(self, ticker_symbol: str, ticker=None) -> Dict:
+    def calculate_dcf(self, ticker_symbol: str, inputs: DCFInputs) -> Dict:
         """Main DCF calculation using config parameters (already adjusted by analyzer).
-
-        `ticker` may be a pre-built yf.Ticker to reuse across multiple scenario
-        calculations for the same symbol (yfinance lazily caches .info/.cashflow/
-        .income_stmt per-instance, so reusing one avoids redundant fetches when
-        running several scenarios back to back). Built internally if not provided.
-        """
-        import yfinance as yf
-        from ....models.company import CompanyType
-
-        if ticker is None:
-            ticker = yf.Ticker(ticker_symbol)
-
+        The same `inputs` can be reused across several scenario runs."""
         # Get company type from config (passed by analyzer)
         company_type = getattr(self.config, 'company_type', None)
         
@@ -40,28 +30,28 @@ class DCFEngine:
         
         try:
             # 1. Calculate WACC
-            wacc_data = self.wacc_calc.calculate_wacc(ticker)
+            wacc_data = self.wacc_calc.calculate_wacc(inputs)
             wacc = wacc_data['wacc']
-            
+
             # 2. Calculate growth rates
-            fcf_cagr = self.growth_calc.calculate_fcf_cagr(ticker)
-            ebitda_cagr = self.growth_calc.calculate_ebitda_cagr(ticker)
-            
+            fcf_cagr = self.growth_calc.calculate_fcf_cagr(inputs)
+            ebitda_cagr = self.growth_calc.calculate_ebitda_cagr(inputs)
+
             debug_print(f'FCF CAGR: {fcf_cagr}')
             debug_print(f'EBITDA CAGR: {ebitda_cagr}')
 
-            # 2b. Forward guidance summary for display - only fetched when this
+            # 2b. Forward guidance summary for display - only built when this
             # scenario actually uses it, so other scenarios don't pay for the
-            # extra yfinance calls
+            # extra analyst-estimate requests
             forward_guidance = (
-                self.growth_calc.get_forward_guidance_summary(ticker)
+                self.growth_calc.get_forward_guidance_summary(inputs)
                 if self.config.use_forward_guidance_growth else {}
             )
 
             # 3. Project future cash flows
-            projected_fcf = self.fcf_projector.project_cash_flows(ticker, fcf_cagr, self.config.years)
-            fcf_future = self.fcf_projector.project_future_metric(ticker, 'FCF', fcf_cagr, self.config.years)
-            ebitda_future = self.fcf_projector.project_future_metric(ticker, 'EBITDA', ebitda_cagr, self.config.years)
+            projected_fcf = self.fcf_projector.project_cash_flows(inputs, fcf_cagr, self.config.years)
+            fcf_future = self.fcf_projector.project_future_metric(inputs, 'FCF', fcf_cagr, self.config.years)
+            ebitda_future = self.fcf_projector.project_future_metric(inputs, 'EBITDA', ebitda_cagr, self.config.years)
             
             # 4. Calculate present values
             pv_fcf_list = self.fcf_projector.calculate_present_values(projected_fcf, wacc)
@@ -70,7 +60,7 @@ class DCFEngine:
             
             # 5. Calculate terminal value
             terminal_data = self.terminal_calc.calculate_terminal_value(
-                fcf_future, ebitda_future, wacc, ticker
+                fcf_future, ebitda_future, wacc, inputs.ev_to_ebitda
             )
             
             # 6. Discount terminal value to present value
@@ -88,7 +78,7 @@ class DCFEngine:
             # adjusted_terminal_value from step 7, not the raw pv_terminal_value, so
             # the terminal dominance cap actually affects the result when enabled
             enterprise_value = pv_fcf + terminal_caps['adjusted_terminal_value']
-            equity_data = self._calculate_equity_value(ticker, enterprise_value)
+            equity_data = self._calculate_equity_value(inputs, enterprise_value)
             
             # 9. Apply risk adjustments for extreme cases
             risk_adjusted_equity = self._apply_risk_adjustments(
@@ -100,7 +90,7 @@ class DCFEngine:
             
             # 11. Compile results
             return self._compile_results(
-                ticker_symbol, ticker, wacc_data, fcf_cagr, ebitda_cagr,
+                ticker_symbol, inputs, wacc_data, fcf_cagr, ebitda_cagr,
                 fcf_future, ebitda_future, terminal_data, terminal_caps,
                 projected_fcf, pv_fcf_list, pv_fcf, pv_terminal_value,
                 enterprise_value, risk_adjusted_equity, confidence, forward_guidance
@@ -110,10 +100,10 @@ class DCFEngine:
             debug_print(f"DCF calculation error: {e}")
             raise Exception(f"DCF calculation failed: {str(e)}")
     
-    def _calculate_equity_value(self, ticker, enterprise_value: float) -> Dict:
+    def _calculate_equity_value(self, inputs: DCFInputs, enterprise_value: float) -> Dict:
         """Calculate equity value using original DCF logic"""
-        total_debt = ticker.info.get('totalDebt', 0) or 0
-        total_cash = ticker.info.get('totalCash', 0) or 0
+        total_debt = inputs.total_debt
+        total_cash = inputs.total_cash
         
         debug_print(f'Total Debt: ${total_debt:,.0f}, Total Cash: ${total_cash:,.0f}')
         debug_print(f'Enterprise Value: ${enterprise_value:,.0f}, Net Debt: ${total_debt-total_cash:,.2f}')
@@ -124,11 +114,11 @@ class DCFEngine:
         
         debug_print(f'Equity Value: ${equity_value:,.0f}')
         
-        shares_outstanding = ticker.info.get('sharesOutstanding', 0)
+        shares_outstanding = inputs.shares_outstanding
         share_price = equity_value / shares_outstanding if shares_outstanding > 0 else 0
-        
+
         debug_print(f'Share Price: ${share_price:.2f}')
-        debug_print(f'Ticker, DCF Share Price, Last Close Price\\n{ticker.info.get("symbol")}, ${share_price:.2f}, ${ticker.info.get("previousClose", 0):.2f}')
+        debug_print(f'Ticker, DCF Share Price, Last Close Price\\n{inputs.symbol}, ${share_price:.2f}, ${inputs.previous_close:.2f}')
         
         return {
             'total_debt': total_debt,
@@ -189,7 +179,7 @@ class DCFEngine:
         else:
             return "High"
     
-    def _compile_results(self, ticker_symbol: str, ticker, wacc_data: Dict,
+    def _compile_results(self, ticker_symbol: str, inputs: DCFInputs, wacc_data: Dict,
                         fcf_cagr: float, ebitda_cagr: float, fcf_future: float,
                         ebitda_future: float, terminal_data: Dict, terminal_caps: Dict,
                         projected_fcf: list, pv_fcf_list: list, pv_fcf: float,
@@ -202,7 +192,7 @@ class DCFEngine:
             'cost_equity': wacc_data['cost_equity'],
             'risk_free_rate': wacc_data['risk_free_rate'],
             'forward_guidance': forward_guidance or {},
-            'ev_ebitda_multiple': ticker.info.get('enterpriseToEbitda', self.config.default_ev_ebitda_multiple),
+            'ev_ebitda_multiple': inputs.ev_to_ebitda if inputs.ev_to_ebitda is not None else self.config.default_ev_ebitda_multiple,
             'ev_ebitda_multiple_used': terminal_data.get('ev_ebitda_multiple_used', self.config.default_ev_ebitda_multiple),
             'fcf_cagr': fcf_cagr,
             'ebitda_cagr': ebitda_cagr,
@@ -222,7 +212,7 @@ class DCFEngine:
             'equity_value': equity_data['equity_value'],
             'share_price': equity_data['share_price'],
             'ticker_symbol': ticker_symbol,
-            'last_close_price': ticker.info.get("previousClose", 0),
+            'last_close_price': inputs.previous_close,
             'confidence': confidence,
             'terminal_ratio': terminal_caps['original_ratio']
         }
