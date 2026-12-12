@@ -258,12 +258,6 @@ curl -X POST http://localhost:8000/analyze/AAPL
 - Solvency analysis (debt/equity, interest coverage)
 - **Data Source**: SEC EDGAR (US companies only)
 
-**Revenue Stream Analyzer** (`revenue_stream_analyzer.py`)
-- Revenue diversification analysis
-- Segment breakdown
-- Growth driver identification
-- Geographic revenue distribution
-
 **Industry Analysis Analyzer** (`industry_analysis_analyzer.py`)
 - Sector trends analysis
 - Market dynamics evaluation

@@ -263,7 +263,6 @@ class AnalysisOrchestrator:
             AnalysisType.MANAGEMENT_QUALITY,
             AnalysisType.FINANCIAL_HEALTH,
             AnalysisType.ANALYST_CONSENSUS,
-            AnalysisType.REVENUE_STREAM,
             AnalysisType.INDUSTRY_ANALYSIS
         ]
         
