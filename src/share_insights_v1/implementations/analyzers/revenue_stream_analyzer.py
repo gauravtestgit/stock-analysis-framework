@@ -5,6 +5,7 @@ import numpy as np
 from ...interfaces.analyzer import IAnalyzer
 from ...models.company import CompanyType
 from ...implementations.llm_providers.llm_manager import LLMManager
+from ...utils.income_stmt_helpers import get_revenue_row
 
 class RevenueStreamAnalyzer(IAnalyzer):
     """Analyzes revenue streams and estimates earnings based on market indicators"""
@@ -73,8 +74,8 @@ class RevenueStreamAnalyzer(IAnalyzer):
             try:
                 # Try to get segment revenue from financials
                 financials = stock.financials
-                if not financials.empty and 'Total Revenue' in financials.index:
-                    total_revenue = financials.loc['Total Revenue'].iloc[0]
+                if not financials.empty:
+                    total_revenue = get_revenue_row(financials).iloc[0]
                     segments['total_revenue'] = float(total_revenue) if pd.notna(total_revenue) else 0
             except:
                 segments['total_revenue'] = financial_metrics.get('totalRevenue', 0)
