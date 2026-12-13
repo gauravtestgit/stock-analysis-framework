@@ -17,7 +17,7 @@ from src.share_insights_v1.implementations.llm_providers.llm_manager import LLMM
 from src.share_insights_v1.utils.prompt_loader import ThesisPromptLoader
 from src.share_insights_v1.dashboard.components.market_data import get_data_provider
 from src.share_insights_v1.config.config import (
-    FinanceConfig, COST_OF_EQUITY_ERP, COST_OF_EQUITY_MARKET_RETURN,
+    FinanceConfig, COST_OF_EQUITY_ERP, COST_OF_EQUITY_MARKET_RETURN, COST_OF_EQUITY_ENV_VAR,
 )
 from src.share_insights_v1.utils.logging import (
     log_batch_analysis_start,
@@ -252,11 +252,31 @@ _DCF_SCENARIO_LABELS = {
     'bull_high_growth': 'Bull (High Growth)',
     'bear': 'Bear',
     'rate_shock_100bps': 'Rate Shock (+100bps)',
+    # Only one of these two appears: whichever formula the Base Case isn't using
+    'coe_market_return': 'Market Return Formula',
+    'coe_equity_risk_premium': 'Fixed Premium Formula',
     'forward_guidance': 'Forward Guidance',
     'custom': 'Custom',
 }
 
-_DCF_SCENARIO_ORDER = ['base_case', 'bull_high_growth', 'bear', 'rate_shock_100bps', 'forward_guidance', 'custom']
+_DCF_SCENARIO_ORDER = ['base_case', 'bull_high_growth', 'bear', 'rate_shock_100bps',
+                       'coe_market_return', 'coe_equity_risk_premium', 'forward_guidance', 'custom']
+
+_COE_METHOD_NAMES = {
+    COST_OF_EQUITY_ERP: 'fixed equity risk premium formula',
+    COST_OF_EQUITY_MARKET_RETURN: 'market return formula',
+}
+
+def _format_cost_of_equity(dc):
+    """'10.82% (4.93% + 1.07 × 5.50%)' from a scenario's dcf_calculations;
+    older results without the breakdown show just the rate."""
+    cost_equity = dc.get('cost_equity')
+    if cost_equity is None:
+        return 'N/A'
+    rf, beta, premium = dc.get('risk_free_rate'), dc.get('beta'), dc.get('equity_risk_premium')
+    if None in (rf, beta, premium):
+        return f"{cost_equity:.2%}"
+    return f"{cost_equity:.2%} ({rf:.2%} + {beta:.2f} × {premium:.2%})"
 
 def display_dcf_details(data, ticker=None):
     """Display DCF analysis details: a scenario comparison table (Base Case plus the
@@ -279,7 +299,8 @@ def display_dcf_details(data, ticker=None):
             label = _DCF_SCENARIO_LABELS.get(key, key)
             if 'error' in s:
                 rows.append({'Scenario': label, 'Predicted Price': 'N/A', 'Upside/Downside': 'N/A',
-                             'Recommendation': f"Error: {s['error']}", 'Confidence': 'N/A', 'Terminal Value Ratio': 'N/A'})
+                             'Recommendation': f"Error: {s['error']}", 'Confidence': 'N/A',
+                             'Cost of Equity': 'N/A', 'Terminal Value Ratio': 'N/A'})
                 continue
             dc = s.get('dcf_calculations', {})
             terminal_ratio = dc.get('terminal_ratio')
@@ -289,10 +310,18 @@ def display_dcf_details(data, ticker=None):
                 'Upside/Downside': f"{s.get('upside_downside_pct', 0) or 0:+.1f}%",
                 'Recommendation': s.get('recommendation', 'N/A'),
                 'Confidence': s.get('confidence', 'N/A'),
+                'Cost of Equity': _format_cost_of_equity(dc),
                 'Terminal Value Ratio': f"{terminal_ratio:.0%}" if terminal_ratio is not None else 'N/A',
             })
         if rows:
             st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+            base_method = scenarios.get('base_case', {}).get('dcf_calculations', {}).get('cost_of_equity_method')
+            if base_method:
+                st.caption(
+                    f"Base Case cost of equity uses the {_COE_METHOD_NAMES.get(base_method, base_method)} "
+                    f"(set by {COST_OF_EQUITY_ENV_VAR}). Fixed premium: risk-free rate + beta × premium. "
+                    "Market return: risk-free rate + beta × (market return − risk-free rate)."
+                )
 
     forward_guidance_scenario = scenarios.get('forward_guidance', {})
     fg = forward_guidance_scenario.get('dcf_calculations', {}).get('forward_guidance', {})

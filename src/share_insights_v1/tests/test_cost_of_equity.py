@@ -3,11 +3,15 @@ rate-shock scenario under each. No network.
 
 Run: python -m src.share_insights_v1.tests.test_cost_of_equity
 """
+import os
 from types import SimpleNamespace
 
 import pandas as pd
 
-from ..config.config import FinanceConfig, COST_OF_EQUITY_ERP, COST_OF_EQUITY_MARKET_RETURN
+from ..config import config as config_module
+from ..config.config import (
+    FinanceConfig, COST_OF_EQUITY_ERP, COST_OF_EQUITY_MARKET_RETURN, COST_OF_EQUITY_ENV_VAR,
+)
 from ..implementations.analyzers.dcf_analyzer import DCFAnalyzer
 from ..implementations.calculators.dcf_calculator.wacc_calculator import WACCCalculator
 
@@ -35,6 +39,31 @@ def close(a, b):
 
 def main():
     results = []
+    # Start from a clean environment whatever .env or the shell says
+    config_module._load_env_once()
+    saved_env = os.environ.pop(COST_OF_EQUITY_ENV_VAR, None)
+    try:
+        return _run(results)
+    finally:
+        os.environ.pop(COST_OF_EQUITY_ENV_VAR, None)
+        if saved_env is not None:
+            os.environ[COST_OF_EQUITY_ENV_VAR] = saved_env
+
+
+def _run(results):
+    # 0. Environment variable sets the default formula
+    for value, expected in (('market_return', COST_OF_EQUITY_MARKET_RETURN), (' Market_Return ', COST_OF_EQUITY_MARKET_RETURN),
+                            ('equity_risk_premium', COST_OF_EQUITY_ERP), ('', COST_OF_EQUITY_ERP)):
+        os.environ[COST_OF_EQUITY_ENV_VAR] = value
+        results.append(check(f'env {value!r} -> {expected}', FinanceConfig().cost_of_equity_method == expected))
+    os.environ[COST_OF_EQUITY_ENV_VAR] = 'capm'
+    try:
+        FinanceConfig()
+        results.append(check('invalid env value rejected', False))
+    except ValueError as e:
+        results.append(check('invalid env value rejected', COST_OF_EQUITY_ENV_VAR in str(e)))
+    os.environ.pop(COST_OF_EQUITY_ENV_VAR)
+
     base = FinanceConfig()
     mr = base.with_overrides(cost_of_equity_method=COST_OF_EQUITY_MARKET_RETURN)
 
@@ -107,6 +136,21 @@ def main():
         if expect_mr:
             ok = ok and close(shock['market_return'], 0.09)
         results.append(check(f'{label}: rate shock overrides {shock}', ok))
+        other = COST_OF_EQUITY_ERP if expect_mr else COST_OF_EQUITY_MARKET_RETURN
+        results.append(check(f'{label}: other-formula scenario runs {other}',
+                             {'cost_of_equity_method': other} in calls and len(calls) == 5))
+
+    # 9. Scenario keys and the other formula's numbers, end to end through
+    #    the scenario runner (the DCF engine itself is stubbed out)
+    for cfg, other_key in ((base, 'coe_market_return'), (mr, 'coe_equity_risk_premium')):
+        analyzer = DCFAnalyzer(config=cfg)
+        analyzer._run_scenario = lambda t, i, c, *a, overrides: {'dcf_calculations': _coe(c)}
+        scen = analyzer._run_preset_scenarios('T', None, cfg, {}, None, '', '', 'C',
+                                              {'dcf_calculations': {'risk_free_rate': 0.0493}})
+        alt = scen[other_key]['dcf_calculations']
+        results.append(check(f'{cfg.cost_of_equity_method} base -> scenario {other_key}',
+                             set(scen) == {'bull_high_growth', 'bear', 'rate_shock_100bps', other_key, 'forward_guidance'}
+                             and alt['cost_of_equity_method'] == other_key[4:]))
 
     custom = DCFAnalyzer(config=mr)
     captured = {}

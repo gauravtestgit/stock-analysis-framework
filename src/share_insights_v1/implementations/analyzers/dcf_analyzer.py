@@ -4,7 +4,7 @@ from ...interfaces.data_provider import IDataProvider
 from ...models.company import CompanyType
 from ...models.dcf_inputs import DCFInputs
 from ..calculators import dcf_yf_new as dcf_yf
-from ...config.config import FinanceConfig, COST_OF_EQUITY_MARKET_RETURN
+from ...config.config import FinanceConfig, COST_OF_EQUITY_MARKET_RETURN, other_cost_of_equity_method
 from ...utils.debug_printer import debug_print
 
 class DCFAnalyzer(IAnalyzer):
@@ -24,7 +24,7 @@ class DCFAnalyzer(IAnalyzer):
         # they reuse the same DCF inputs as Base Case) but Forward Guidance adds
         # 3 genuinely separate analyst-estimate requests per stock. Batch runs
         # only ever read the top-level (base-case) predicted_price, never
-        # result['scenarios'], so this lets batch skip all 4 preset scenarios.
+        # result['scenarios'], so this lets batch skip all 5 preset scenarios.
         self.run_preset_scenarios = run_preset_scenarios
         if data_provider is None:
             from ..data_providers.yahoo_provider import YahooFinanceProvider
@@ -104,8 +104,9 @@ class DCFAnalyzer(IAnalyzer):
     def _run_preset_scenarios(self, ticker: str, inputs: DCFInputs, base_tmp_config: FinanceConfig,
                              metrics: Dict[str, Any], company_type, sector: str, industry: str,
                              quality_grade: str, base: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
-        """Compute the automatic Bull/Bear/Rate-Shock scenarios. Each runs independently
-        so one failing doesn't affect the Base Case or the others."""
+        """Compute the automatic Bull/Bear/Rate-Shock/other-formula/Forward-Guidance
+        scenarios. Each runs independently so one failing doesn't affect the Base
+        Case or the others."""
         # The rate the Base Case actually used, after any floor
         base_rf = base.get('dcf_calculations', {}).get('risk_free_rate')
 
@@ -118,6 +119,8 @@ class DCFAnalyzer(IAnalyzer):
         rate_shock = {'risk_free_rate_override': (base_rf + 0.01) if base_rf is not None else None}
         if base_tmp_config.cost_of_equity_method == COST_OF_EQUITY_MARKET_RETURN:
             rate_shock['market_return'] = base_tmp_config.market_return + 0.01
+
+        alt_method = other_cost_of_equity_method(base_tmp_config.cost_of_equity_method)
 
         preset_overrides = {
             # A much higher growth ceiling (still capped, not unbounded - a fully
@@ -136,6 +139,12 @@ class DCFAnalyzer(IAnalyzer):
                 'max_terminal_value_ratio': 0.85,
             },
             'rate_shock_100bps': rate_shock,
+            # The same Base Case under the other cost-of-equity formula, so both
+            # are always visible side by side. Keyed by the formula it uses
+            # (coe_market_return or coe_equity_risk_premium).
+            f'coe_{alt_method}': {
+                'cost_of_equity_method': alt_method,
+            },
             # Uses analyst next-year consensus growth (from earnings_estimate /
             # revenue_estimate) instead of historical CAGR - a genuinely different
             # signal (forward Wall Street consensus vs. backward realized trend),

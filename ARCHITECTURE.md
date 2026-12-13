@@ -121,7 +121,8 @@ curl -X POST http://localhost:8000/analyze/AAPL
 - Discounted Cash Flow valuation
 - Free cash flow projections (5 years)
 - WACC calculation (cost of equity + cost of debt). Cost of equity uses CAPM, with the
-  formula chosen by `FinanceConfig.cost_of_equity_method`:
+  formula chosen by `FinanceConfig.cost_of_equity_method`, whose default comes from the
+  `DCF_COST_OF_EQUITY_METHOD` environment variable (or `.env`):
   - `equity_risk_premium` (default): `max(rf, 4%) + beta × 5.5%`, a fixed premium
   - `market_return`: `rf + beta × (8% − rf)`, the original formula, where the premium is
     whatever is left after rf
@@ -131,7 +132,7 @@ curl -X POST http://localhost:8000/analyze/AAPL
   configurable dominance cap so terminal value can't silently swamp the valuation
 - Quality adjustments for data reliability
 - **Scenario analysis**: every run computes a **Base Case** (the sector/quality-adjusted
-  default, unchanged from a plain single-estimate DCF) plus four automatic alternative
+  default, unchanged from a plain single-estimate DCF) plus five automatic alternative
   scenarios nested under `result['scenarios']`:
   - **Bull (High Growth)** - raises the growth-rate ceiling so a hypergrowth company's real
     historical CAGR flows through instead of being clamped by the sector default (still
@@ -142,6 +143,9 @@ curl -X POST http://localhost:8000/analyze/AAPL
     market-return formula, the market return moves with it to hold the premium constant),
     so cost of equity rises exactly 1 point for any beta, without changing the growth
     assumptions
+  - **Market Return Formula / Fixed Premium Formula** - the Base Case under whichever
+    cost-of-equity formula the Base Case isn't using (`coe_market_return` or
+    `coe_equity_risk_premium`), so both valuations are always shown side by side
   - **Forward Guidance** - uses analyst next-year consensus growth (from yfinance's
     `earnings_estimate`/`revenue_estimate`) instead of historical CAGR - a genuinely
     different, forward-looking signal rather than just a different cap on the same
@@ -672,6 +676,10 @@ LOG_FILE_PATH=logs/ui.log
 # AWS (optional)
 AWS_ACCESS_KEY_ID=your_key
 AWS_SECRET_ACCESS_KEY=your_secret
+
+# DCF cost of equity formula for the headline valuation (optional):
+# equity_risk_premium (default) or market_return. Restart the API after changing.
+DCF_COST_OF_EQUITY_METHOD=equity_risk_premium
 ```
 
 ### LLM Configuration (config/llm_config.yaml)

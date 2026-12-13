@@ -1,11 +1,44 @@
+import functools
+import os
 from dataclasses import dataclass, field
 from typing import Dict, Optional
 from enum import Enum
+
+from dotenv import load_dotenv
 
 # Values for FinanceConfig.cost_of_equity_method
 COST_OF_EQUITY_ERP = 'equity_risk_premium'
 COST_OF_EQUITY_MARKET_RETURN = 'market_return'
 COST_OF_EQUITY_METHODS = (COST_OF_EQUITY_ERP, COST_OF_EQUITY_MARKET_RETURN)
+COST_OF_EQUITY_ENV_VAR = 'DCF_COST_OF_EQUITY_METHOD'
+
+
+@functools.cache
+def _load_env_once() -> None:
+    # Read .env here too, so the setting doesn't depend on which module
+    # happened to call load_dotenv first. Existing environment variables win.
+    load_dotenv()
+
+
+def default_cost_of_equity_method() -> str:
+    """The cost-of-equity formula for the headline DCF: DCF_COST_OF_EQUITY_METHOD
+    from the environment or .env, else the fixed equity risk premium. Read each
+    time a FinanceConfig is built, so a running process picks up an environment
+    change only after a restart (.env is read once)."""
+    _load_env_once()
+    raw = os.environ.get(COST_OF_EQUITY_ENV_VAR, '').strip().lower()
+    if not raw:
+        return COST_OF_EQUITY_ERP
+    if raw not in COST_OF_EQUITY_METHODS:
+        raise ValueError(
+            f"{COST_OF_EQUITY_ENV_VAR}={raw!r} is not valid; use one of: {', '.join(COST_OF_EQUITY_METHODS)}"
+        )
+    return raw
+
+
+def other_cost_of_equity_method(method: str) -> str:
+    """The formula that isn't `method`, for the side-by-side DCF scenario."""
+    return COST_OF_EQUITY_MARKET_RETURN if method == COST_OF_EQUITY_ERP else COST_OF_EQUITY_ERP
 
 class CompanyType(Enum):
     MATURE_PROFITABLE = "mature_profitable"
@@ -64,7 +97,10 @@ class FinanceConfig:
     #       lowers cost_equity. No floor is applied.
     # rf is the live 10-year Treasury yield unless risk_free_rate_override is set.
     # An explicit override is used as given, never floored.
-    cost_of_equity_method: str = COST_OF_EQUITY_ERP
+    # The default comes from DCF_COST_OF_EQUITY_METHOD (see
+    # default_cost_of_equity_method); every DCF also runs the other formula as a
+    # scenario, so both numbers are always visible.
+    cost_of_equity_method: str = field(default_factory=default_cost_of_equity_method)
     equity_risk_premium: float = 0.055
     risk_free_rate_floor: float = 0.04
     market_return: float = 0.08
