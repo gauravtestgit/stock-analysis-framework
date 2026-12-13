@@ -1,5 +1,5 @@
 from pydantic import BaseModel
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Literal, Optional
 from enum import Enum
 
 class AnalysisRequest(BaseModel):
@@ -18,6 +18,11 @@ class DCFScenarioRequest(BaseModel):
     max_terminal_value_ratio: Optional[float] = None
     default_ev_ebitda_multiple: Optional[float] = None
     risk_free_rate_override: Optional[float] = None
+    # Cost-of-equity formula for this scenario (see FinanceConfig). The premium
+    # is read only by 'equity_risk_premium', market_return only by 'market_return'.
+    cost_of_equity_method: Optional[Literal['equity_risk_premium', 'market_return']] = None
+    equity_risk_premium: Optional[float] = None
+    market_return: Optional[float] = None
 
 class DCFScenarioResponse(BaseModel):
     ticker: str

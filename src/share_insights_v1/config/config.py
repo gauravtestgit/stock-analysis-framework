@@ -2,6 +2,11 @@ from dataclasses import dataclass, field
 from typing import Dict, Optional
 from enum import Enum
 
+# Values for FinanceConfig.cost_of_equity_method
+COST_OF_EQUITY_ERP = 'equity_risk_premium'
+COST_OF_EQUITY_MARKET_RETURN = 'market_return'
+COST_OF_EQUITY_METHODS = (COST_OF_EQUITY_ERP, COST_OF_EQUITY_MARKET_RETURN)
+
 class CompanyType(Enum):
     MATURE_PROFITABLE = "mature_profitable"
     GROWTH_PROFITABLE = "growth_profitable"
@@ -43,14 +48,29 @@ class FinanceConfig:
     use_default_ebitda_multiple: bool = False
     
     # Return configs
-    market_return: float = 0.08
     cost_of_debt: float = 0.055  # Updated for 2024-2025 environment
     tax_rate: float = 0.21
     years: int = 5
 
-    # Risk-free rate and market conditions
-    risk_free_rate: float = 0.045  # Current 10-year treasury
-    equity_risk_premium: float = 0.055  # Market return - risk free rate
+    # Cost of equity (CAPM). cost_of_equity_method picks the formula:
+    #   COST_OF_EQUITY_ERP ('equity_risk_premium'):
+    #       cost_equity = max(rf, risk_free_rate_floor) + beta * equity_risk_premium
+    #       The premium is fixed, so a move in rf moves cost_equity one-for-one
+    #       for every beta.
+    #   COST_OF_EQUITY_MARKET_RETURN ('market_return'):
+    #       cost_equity = rf + beta * (market_return - rf)
+    #       The original formula. The premium is whatever is left after rf, so it
+    #       shrinks as rf rises (3.07% at rf 4.93%), and for beta > 1 a higher rf
+    #       lowers cost_equity. No floor is applied.
+    # rf is the live 10-year Treasury yield unless risk_free_rate_override is set.
+    # An explicit override is used as given, never floored.
+    cost_of_equity_method: str = COST_OF_EQUITY_ERP
+    equity_risk_premium: float = 0.055
+    risk_free_rate_floor: float = 0.04
+    market_return: float = 0.08
+
+    # Not read by the DCF, which uses the live 10-year Treasury yield
+    risk_free_rate: float = 0.045
 
     # DCF scenario levers - defaults reproduce the historical (uncapped/live-fetched) behavior
     max_terminal_value_ratio: float = 1.0  # 1.0 = terminal value dominance cap disabled

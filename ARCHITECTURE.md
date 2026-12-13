@@ -120,7 +120,13 @@ curl -X POST http://localhost:8000/analyze/AAPL
 **DCF Analyzer** (`dcf_analyzer.py`)
 - Discounted Cash Flow valuation
 - Free cash flow projections (5 years)
-- WACC calculation (cost of equity + cost of debt)
+- WACC calculation (cost of equity + cost of debt). Cost of equity uses CAPM, with the
+  formula chosen by `FinanceConfig.cost_of_equity_method`:
+  - `equity_risk_premium` (default): `max(rf, 4%) + beta × 5.5%`, a fixed premium
+  - `market_return`: `rf + beta × (8% − rf)`, the original formula, where the premium is
+    whatever is left after rf
+  - rf is the live 10-year US Treasury yield (`^TNX`). The 4% floor applies only to the
+    live yield under the fixed-premium formula, never to an explicit override
 - Terminal value (hybrid: perpetuity growth + EV/EBITDA multiple, averaged), with a
   configurable dominance cap so terminal value can't silently swamp the valuation
 - Quality adjustments for data reliability
@@ -132,9 +138,10 @@ curl -X POST http://localhost:8000/analyze/AAPL
     capped, at 75%, not literally unbounded)
   - **Bear** - tighter growth cap, lower terminal growth, and the terminal-value dominance
     cap actually engaged
-  - **Rate Shock (+100bps)** - shifts the risk-free rate and market return together (holding
-    the equity risk premium constant) to isolate Fed-move sensitivity without changing the
-    growth assumptions
+  - **Rate Shock (+100bps)** - raises the risk-free rate by 1 point (under the
+    market-return formula, the market return moves with it to hold the premium constant),
+    so cost of equity rises exactly 1 point for any beta, without changing the growth
+    assumptions
   - **Forward Guidance** - uses analyst next-year consensus growth (from yfinance's
     `earnings_estimate`/`revenue_estimate`) instead of historical CAGR - a genuinely
     different, forward-looking signal rather than just a different cap on the same
@@ -147,7 +154,7 @@ curl -X POST http://localhost:8000/analyze/AAPL
     enough to trigger the fallback
   - Plus an optional **Custom** scenario if the caller supplies `data['dcf_overrides']`
     (max CAGR, terminal growth, terminal value ratio cap, EV/EBITDA exit multiple, risk-free
-    rate) - used by the dashboard's "Custom Scenario" form via a dedicated lightweight
+    rate, cost-of-equity formula with its premium or market return) - used by the dashboard's "Custom Scenario" form via a dedicated lightweight
     endpoint (see API Layer) so exploring assumptions doesn't require re-running the full
     multi-analyzer pipeline
   - All scenarios reuse one fetched `yf.Ticker` per analysis rather than re-fetching per

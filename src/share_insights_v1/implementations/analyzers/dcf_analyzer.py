@@ -4,7 +4,7 @@ from ...interfaces.data_provider import IDataProvider
 from ...models.company import CompanyType
 from ...models.dcf_inputs import DCFInputs
 from ..calculators import dcf_yf_new as dcf_yf
-from ...config.config import FinanceConfig
+from ...config.config import FinanceConfig, COST_OF_EQUITY_MARKET_RETURN
 from ...utils.debug_printer import debug_print
 
 class DCFAnalyzer(IAnalyzer):
@@ -54,6 +54,11 @@ class DCFAnalyzer(IAnalyzer):
             base_tmp_config.default_ev_ebitda_multiple = params.get('ev_ebitda_multiple', base_tmp_config.default_ev_ebitda_multiple)
             base_tmp_config.max_cagr_threshold = params.get('max_cagr', base_tmp_config.max_cagr_threshold)
             base_tmp_config.default_terminal_growth = params.get('terminal_growth', base_tmp_config.default_terminal_growth)
+            # The cost-of-equity formula and its inputs come from the analyzer's
+            # config, so a config passed in is honoured by every scenario
+            for capm_field in ('cost_of_equity_method', 'equity_risk_premium',
+                               'risk_free_rate_floor', 'market_return'):
+                setattr(base_tmp_config, capm_field, getattr(self.config, capm_field))
 
             # Pass company type for risk adjustments
             base_tmp_config.company_type = company_type
@@ -101,7 +106,18 @@ class DCFAnalyzer(IAnalyzer):
                              quality_grade: str, base: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
         """Compute the automatic Bull/Bear/Rate-Shock scenarios. Each runs independently
         so one failing doesn't affect the Base Case or the others."""
+        # The rate the Base Case actually used, after any floor
         base_rf = base.get('dcf_calculations', {}).get('risk_free_rate')
+
+        # Isolates Fed-move sensitivity - growth assumptions untouched. Under the
+        # fixed-premium formula, rf + 1% raises cost_equity by exactly 1% for any
+        # beta. Under the market-return formula, rf alone would change cost_equity
+        # by (1-beta) per unit, which goes NEGATIVE for beta > 1 (a rate hike
+        # would raise the price), so market_return moves by the same 1% to hold
+        # the premium constant.
+        rate_shock = {'risk_free_rate_override': (base_rf + 0.01) if base_rf is not None else None}
+        if base_tmp_config.cost_of_equity_method == COST_OF_EQUITY_MARKET_RETURN:
+            rate_shock['market_return'] = base_tmp_config.market_return + 0.01
 
         preset_overrides = {
             # A much higher growth ceiling (still capped, not unbounded - a fully
@@ -119,18 +135,7 @@ class DCFAnalyzer(IAnalyzer):
                 'default_terminal_growth': max(base_tmp_config.default_terminal_growth - 0.010, 0.005),
                 'max_terminal_value_ratio': 0.85,
             },
-            # Isolates Fed-move sensitivity - growth assumptions untouched. Shifts
-            # market_return by the same amount as risk_free_rate, holding the
-            # equity risk premium constant: with cost_equity = rf + beta*(market_return-rf),
-            # shifting rf alone changes cost_equity by (1-beta) per unit shift, which
-            # goes NEGATIVE for beta > 1 (common for growth/tech names) - i.e. a rate
-            # HIKE would paradoxically lower the discount rate and raise the price.
-            # Shifting both by the same delta makes the sensitivity exactly 1
-            # regardless of beta, so "higher rates" always means "lower valuation".
-            'rate_shock_100bps': {
-                'risk_free_rate_override': (base_rf + 0.01) if base_rf is not None else None,
-                'market_return': base_tmp_config.market_return + 0.01,
-            },
+            'rate_shock_100bps': rate_shock,
             # Uses analyst next-year consensus growth (from earnings_estimate /
             # revenue_estimate) instead of historical CAGR - a genuinely different
             # signal (forward Wall Street consensus vs. backward realized trend),
