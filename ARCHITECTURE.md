@@ -120,21 +120,32 @@ curl -X POST http://localhost:8000/analyze/AAPL
 **DCF Analyzer** (`dcf_analyzer.py`)
 - Discounted Cash Flow valuation
 - Free cash flow projections (5 years)
-- WACC calculation (cost of equity + cost of debt)
+- WACC calculation (cost of equity + cost of debt). Cost of equity uses CAPM, with the
+  formula chosen by `FinanceConfig.cost_of_equity_method`, whose default comes from the
+  `DCF_COST_OF_EQUITY_METHOD` environment variable (or `.env`):
+  - `equity_risk_premium` (default): `max(rf, 4%) + beta × 5.5%`, a fixed premium
+  - `market_return`: `rf + beta × (8% − rf)`, the original formula, where the premium is
+    whatever is left after rf
+  - rf is the live 10-year US Treasury yield (`^TNX`). The 4% floor applies only to the
+    live yield under the fixed-premium formula, never to an explicit override
 - Terminal value (hybrid: perpetuity growth + EV/EBITDA multiple, averaged), with a
   configurable dominance cap so terminal value can't silently swamp the valuation
 - Quality adjustments for data reliability
 - **Scenario analysis**: every run computes a **Base Case** (the sector/quality-adjusted
-  default, unchanged from a plain single-estimate DCF) plus four automatic alternative
+  default, unchanged from a plain single-estimate DCF) plus five automatic alternative
   scenarios nested under `result['scenarios']`:
   - **Bull (High Growth)** - raises the growth-rate ceiling so a hypergrowth company's real
     historical CAGR flows through instead of being clamped by the sector default (still
     capped, at 75%, not literally unbounded)
   - **Bear** - tighter growth cap, lower terminal growth, and the terminal-value dominance
     cap actually engaged
-  - **Rate Shock (+100bps)** - shifts the risk-free rate and market return together (holding
-    the equity risk premium constant) to isolate Fed-move sensitivity without changing the
-    growth assumptions
+  - **Rate Shock (+100bps)** - raises the risk-free rate by 1 point (under the
+    market-return formula, the market return moves with it to hold the premium constant),
+    so cost of equity rises exactly 1 point for any beta, without changing the growth
+    assumptions
+  - **Market Return Formula / Fixed Premium Formula** - the Base Case under whichever
+    cost-of-equity formula the Base Case isn't using (`coe_market_return` or
+    `coe_equity_risk_premium`), so both valuations are always shown side by side
   - **Forward Guidance** - uses analyst next-year consensus growth (from yfinance's
     `earnings_estimate`/`revenue_estimate`) instead of historical CAGR - a genuinely
     different, forward-looking signal rather than just a different cap on the same
@@ -147,7 +158,7 @@ curl -X POST http://localhost:8000/analyze/AAPL
     enough to trigger the fallback
   - Plus an optional **Custom** scenario if the caller supplies `data['dcf_overrides']`
     (max CAGR, terminal growth, terminal value ratio cap, EV/EBITDA exit multiple, risk-free
-    rate) - used by the dashboard's "Custom Scenario" form via a dedicated lightweight
+    rate, cost-of-equity formula with its premium or market return) - used by the dashboard's "Custom Scenario" form via a dedicated lightweight
     endpoint (see API Layer) so exploring assumptions doesn't require re-running the full
     multi-analyzer pipeline
   - All scenarios reuse one fetched `yf.Ticker` per analysis rather than re-fetching per
@@ -665,6 +676,10 @@ LOG_FILE_PATH=logs/ui.log
 # AWS (optional)
 AWS_ACCESS_KEY_ID=your_key
 AWS_SECRET_ACCESS_KEY=your_secret
+
+# DCF cost of equity formula for the headline valuation (optional):
+# equity_risk_premium (default) or market_return. Restart the API after changing.
+DCF_COST_OF_EQUITY_METHOD=equity_risk_premium
 ```
 
 ### LLM Configuration (config/llm_config.yaml)

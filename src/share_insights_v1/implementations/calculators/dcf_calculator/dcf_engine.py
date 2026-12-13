@@ -190,7 +190,11 @@ class DCFEngine:
         return {
             'wacc': wacc_data['wacc'],
             'cost_equity': wacc_data['cost_equity'],
+            'cost_of_equity_method': wacc_data['cost_of_equity_method'],
             'risk_free_rate': wacc_data['risk_free_rate'],
+            'risk_free_rate_observed': wacc_data['risk_free_rate_observed'],
+            'equity_risk_premium': wacc_data['equity_risk_premium'],
+            'market_return': wacc_data['market_return'],
             'beta': wacc_data['beta'],
             'beta_source': wacc_data['beta_source'],
             'forward_guidance': forward_guidance or {},

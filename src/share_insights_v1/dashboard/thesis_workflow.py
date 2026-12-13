@@ -16,6 +16,9 @@ from dotenv import load_dotenv
 from src.share_insights_v1.implementations.llm_providers.llm_manager import LLMManager
 from src.share_insights_v1.utils.prompt_loader import ThesisPromptLoader
 from src.share_insights_v1.dashboard.components.market_data import get_data_provider
+from src.share_insights_v1.config.config import (
+    FinanceConfig, COST_OF_EQUITY_ERP, COST_OF_EQUITY_MARKET_RETURN, COST_OF_EQUITY_ENV_VAR,
+)
 from src.share_insights_v1.utils.logging import (
     log_batch_analysis_start,
     log_batch_analysis_complete,
@@ -249,11 +252,31 @@ _DCF_SCENARIO_LABELS = {
     'bull_high_growth': 'Bull (High Growth)',
     'bear': 'Bear',
     'rate_shock_100bps': 'Rate Shock (+100bps)',
+    # Only one of these two appears: whichever formula the Base Case isn't using
+    'coe_market_return': 'Market Return Formula',
+    'coe_equity_risk_premium': 'Fixed Premium Formula',
     'forward_guidance': 'Forward Guidance',
     'custom': 'Custom',
 }
 
-_DCF_SCENARIO_ORDER = ['base_case', 'bull_high_growth', 'bear', 'rate_shock_100bps', 'forward_guidance', 'custom']
+_DCF_SCENARIO_ORDER = ['base_case', 'bull_high_growth', 'bear', 'rate_shock_100bps',
+                       'coe_market_return', 'coe_equity_risk_premium', 'forward_guidance', 'custom']
+
+_COE_METHOD_NAMES = {
+    COST_OF_EQUITY_ERP: 'fixed equity risk premium formula',
+    COST_OF_EQUITY_MARKET_RETURN: 'market return formula',
+}
+
+def _format_cost_of_equity(dc):
+    """'10.82% (4.93% + 1.07 × 5.50%)' from a scenario's dcf_calculations;
+    older results without the breakdown show just the rate."""
+    cost_equity = dc.get('cost_equity')
+    if cost_equity is None:
+        return 'N/A'
+    rf, beta, premium = dc.get('risk_free_rate'), dc.get('beta'), dc.get('equity_risk_premium')
+    if None in (rf, beta, premium):
+        return f"{cost_equity:.2%}"
+    return f"{cost_equity:.2%} ({rf:.2%} + {beta:.2f} × {premium:.2%})"
 
 def display_dcf_details(data, ticker=None):
     """Display DCF analysis details: a scenario comparison table (Base Case plus the
@@ -276,7 +299,8 @@ def display_dcf_details(data, ticker=None):
             label = _DCF_SCENARIO_LABELS.get(key, key)
             if 'error' in s:
                 rows.append({'Scenario': label, 'Predicted Price': 'N/A', 'Upside/Downside': 'N/A',
-                             'Recommendation': f"Error: {s['error']}", 'Confidence': 'N/A', 'Terminal Value Ratio': 'N/A'})
+                             'Recommendation': f"Error: {s['error']}", 'Confidence': 'N/A',
+                             'Cost of Equity': 'N/A', 'Terminal Value Ratio': 'N/A'})
                 continue
             dc = s.get('dcf_calculations', {})
             terminal_ratio = dc.get('terminal_ratio')
@@ -286,10 +310,18 @@ def display_dcf_details(data, ticker=None):
                 'Upside/Downside': f"{s.get('upside_downside_pct', 0) or 0:+.1f}%",
                 'Recommendation': s.get('recommendation', 'N/A'),
                 'Confidence': s.get('confidence', 'N/A'),
+                'Cost of Equity': _format_cost_of_equity(dc),
                 'Terminal Value Ratio': f"{terminal_ratio:.0%}" if terminal_ratio is not None else 'N/A',
             })
         if rows:
             st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+            base_method = scenarios.get('base_case', {}).get('dcf_calculations', {}).get('cost_of_equity_method')
+            if base_method:
+                st.caption(
+                    f"Base Case cost of equity uses the {_COE_METHOD_NAMES.get(base_method, base_method)} "
+                    f"(set by {COST_OF_EQUITY_ENV_VAR}). Fixed premium: risk-free rate + beta × premium. "
+                    "Market return: risk-free rate + beta × (market return − risk-free rate)."
+                )
 
     forward_guidance_scenario = scenarios.get('forward_guidance', {})
     fg = forward_guidance_scenario.get('dcf_calculations', {}).get('forward_guidance', {})
@@ -354,17 +386,55 @@ def display_dcf_custom_scenario_form(ticker):
     """Let the user tweak DCF assumptions and run a one-off scenario against just
     the DCF analyzer (fast - no other analyzers, no LLM calls, no DB writes).
 
-    The Override Risk-Free Rate checkbox and its input live outside the form so
-    toggling the checkbox stays live (immediately enables/disables the rate
-    field) - nothing inside a form reruns until submit, so this pair can't live
-    inside it. The other four inputs stay inside the form so adjusting them
-    doesn't trigger a rerun on every keystroke/spinner click.
+    The cost-of-equity formula choice and the Override Risk-Free Rate checkbox,
+    with their inputs, live outside the form so changing them stays live (the
+    formula choice swaps which input shows; the checkbox enables/disables the
+    rate field) - nothing inside a form reruns until submit. The other four
+    inputs stay inside the form so adjusting them doesn't trigger a rerun on
+    every keystroke/spinner click.
     """
     st.markdown("### 🛠️ Custom Scenario")
 
+    defaults = FinanceConfig()
+    method_labels = {
+        COST_OF_EQUITY_ERP: "Fixed equity risk premium",
+        COST_OF_EQUITY_MARKET_RETURN: "Expected market return",
+    }
+    coe_col1, coe_col2 = st.columns(2)
+    with coe_col1:
+        coe_method = st.radio(
+            "Cost of equity formula", options=list(method_labels),
+            format_func=method_labels.get,
+            index=list(method_labels).index(defaults.cost_of_equity_method),
+            key=f"dcf_custom_coe_method_{ticker}",
+            help=(
+                "Fixed premium: risk-free rate + beta × premium. The live risk-free rate is "
+                f"floored at {defaults.risk_free_rate_floor:.1%}.\n\n"
+                "Market return: risk-free rate + beta × (market return − risk-free rate). "
+                "The premium shrinks as rates rise, and for beta above 1 a higher "
+                "risk-free rate lowers the cost of equity."
+            ),
+        )
+    with coe_col2:
+        if coe_method == COST_OF_EQUITY_MARKET_RETURN:
+            custom_coe_input = st.number_input(
+                "Expected Market Return (%)", min_value=0.0, max_value=25.0,
+                value=defaults.market_return * 100, step=0.1,
+                key=f"dcf_custom_market_return_{ticker}"
+            )
+        else:
+            custom_coe_input = st.number_input(
+                "Equity Risk Premium (%)", min_value=0.0, max_value=15.0,
+                value=defaults.equity_risk_premium * 100, step=0.1,
+                key=f"dcf_custom_erp_{ticker}"
+            )
+
     rf_col1, rf_col2 = st.columns(2)
     with rf_col1:
-        use_rf_override = st.checkbox("Override Risk-Free Rate", key=f"dcf_custom_rf_toggle_{ticker}")
+        use_rf_override = st.checkbox(
+            "Override Risk-Free Rate", key=f"dcf_custom_rf_toggle_{ticker}",
+            help="An overridden rate is used as entered, without the floor."
+        )
     with rf_col2:
         custom_rf = st.number_input(
             "Risk-Free Rate (%)", min_value=0.0, max_value=15.0, value=4.5, step=0.1,
@@ -403,7 +473,12 @@ def display_dcf_custom_scenario_form(ticker):
             "max_terminal_value_ratio": (custom_terminal_ratio / 100) if custom_terminal_ratio < 100 else None,
             "default_ev_ebitda_multiple": custom_ev_ebitda,
             "risk_free_rate_override": (custom_rf / 100) if use_rf_override else None,
+            "cost_of_equity_method": coe_method,
         }
+        if coe_method == COST_OF_EQUITY_MARKET_RETURN:
+            overrides["market_return"] = custom_coe_input / 100
+        else:
+            overrides["equity_risk_premium"] = custom_coe_input / 100
         with st.spinner("Running custom DCF scenario..."):
             try:
                 endpoint = f"http://localhost:8000/analyze/{ticker}/dcf-scenario"
