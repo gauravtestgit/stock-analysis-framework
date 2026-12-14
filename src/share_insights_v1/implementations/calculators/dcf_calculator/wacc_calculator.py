@@ -1,5 +1,6 @@
-from typing import Dict
+from typing import Dict, Tuple
 from ....utils.debug_printer import debug_print
+from .cost_of_debt import cost_of_debt
 from ....utils.beta_calculator import BetaCalculator
 from ....config.config import FinanceConfig, COST_OF_EQUITY_MARKET_RETURN, COST_OF_EQUITY_METHODS
 from ....models.dcf_inputs import DCFInputs
@@ -14,31 +15,50 @@ class WACCCalculator:
         """Calculate WACC with all components"""
         equity = self._calculate_cost_of_equity(inputs)
         cost_equity = equity['cost_equity']
-        debt_to_equity = inputs.debt_to_equity_pct / 100
+        debt_weight, weight_basis = self._debt_weight(inputs)
+        equity_weight = 1 - debt_weight
+        # Debt is priced off the same risk-free rate as equity (after any
+        # floor), so a rate shock moves both
+        debt = cost_of_debt(inputs.income_statement, inputs.country, equity['risk_free_rate'], self.config)
+
+        wacc = equity_weight * cost_equity + debt_weight * debt.after_tax
 
         debug_print(f'Cost of Equity: {cost_equity}')
-        debug_print(f'Debt to Equity: {debt_to_equity:.2f}')
-
-        # Calculate weights
-        if debt_to_equity == 0 or debt_to_equity is None:
-            equity_weight = 1.0
-            debt_weight = 0.0
-        else:
-            equity_weight = 1 / (1 + debt_to_equity)
-            debt_weight = debt_to_equity / (1 + debt_to_equity)
-
-        wacc = (equity_weight * cost_equity +
-                debt_weight * self.config.cost_of_debt * (1 - self.config.tax_rate))
-
+        debug_print(f'Cost of debt: {debt.pre_tax:.4f} ({debt.rating}, coverage {debt.interest_coverage}) '
+                    f'after tax {debt.after_tax:.4f} at {debt.tax_rate:.1%} ({debt.tax_basis})')
+        debug_print(f'Debt weight: {debt_weight:.4f} ({weight_basis})')
         debug_print(f'WACC: {wacc}')
 
         return {
             'wacc': wacc,
             **equity,
-            'debt_to_equity': debt_to_equity,
+            'cost_of_debt': debt.pre_tax,
+            'after_tax_cost_of_debt': debt.after_tax,
+            'credit_rating': debt.rating,
+            'credit_spread': debt.spread,
+            'interest_coverage': debt.interest_coverage,
+            'coverage_years': debt.coverage_years,
+            'tax_rate': debt.tax_rate,
+            'tax_basis': debt.tax_basis,
             'equity_weight': equity_weight,
-            'debt_weight': debt_weight
+            'debt_weight': debt_weight,
+            'debt_weight_basis': weight_basis,
         }
+
+    @staticmethod
+    def _debt_weight(inputs: DCFInputs) -> Tuple[float, str]:
+        """Debt's share of the company's value at market prices:
+        debt / (debt + market cap). Book debt-to-equity is only a fallback when
+        there's no market cap: buybacks and unrecorded intangibles make book
+        equity a poor measure of what the equity is worth."""
+        debt = max(inputs.total_debt or 0.0, 0.0)
+        market_cap = inputs.market_cap or 0.0
+        if market_cap > 0:
+            return debt / (debt + market_cap), 'market'
+        book_ratio = (inputs.debt_to_equity_pct or 0) / 100
+        if book_ratio > 0:
+            return book_ratio / (1 + book_ratio), 'book'
+        return 0.0, 'none'
 
     def _calculate_cost_of_equity(self, inputs: DCFInputs) -> Dict:
         """Calculate cost of equity using CAPM, with the formula chosen by

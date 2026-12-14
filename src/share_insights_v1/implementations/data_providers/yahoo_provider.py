@@ -570,13 +570,15 @@ class YahooFinanceProvider(IDataProvider):
             total_cash=info.get('totalCash', 0) or 0,
             shares_outstanding=info.get('sharesOutstanding', 0),
             previous_close=info.get('previousClose', 0),
-            debt_to_equity_pct=info.get('debtToEquity', 0),
+            # Yahoo leaves this out, or sends None, when book equity is negative
+            debt_to_equity_pct=info.get('debtToEquity') or 0,
             ev_to_ebitda=info.get('enterpriseToEbitda'),
             beta=info.get('beta'),
             sector=info.get('sector', ''),
             industry=info.get('industry', ''),
             market_cap=info.get('marketCap', 0),
             risk_free_rate=self._get_risk_free_rate(),
+            country=info.get('country'),
             forward_estimates_loader=lambda: self._get_forward_estimates(stock, ticker),
             beta_price_history_loader=lambda: self._get_beta_price_history(ticker, info.get('market')),
         )

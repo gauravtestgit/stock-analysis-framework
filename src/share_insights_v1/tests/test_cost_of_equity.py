@@ -16,11 +16,11 @@ from ..implementations.analyzers.dcf_analyzer import DCFAnalyzer
 from ..implementations.calculators.dcf_calculator.wacc_calculator import WACCCalculator
 
 
-def _inputs(beta=1.5, rf=0.0493, debt_to_equity_pct=0):
+def _inputs(beta=1.5, rf=0.0493, debt_to_equity_pct=0, total_debt=0.0):
     return SimpleNamespace(
         symbol='TEST', beta=beta, industry='software', sector='technology', market_cap=1e9,
-        debt_to_equity_pct=debt_to_equity_pct, income_statement=pd.DataFrame(),
-        risk_free_rate=rf, beta_price_history=None,
+        debt_to_equity_pct=debt_to_equity_pct, total_debt=total_debt, income_statement=pd.DataFrame(),
+        risk_free_rate=rf, beta_price_history=None, country=None,
     )
 
 
@@ -111,9 +111,10 @@ def _run(results):
     hi = _coe(mr.with_overrides(risk_free_rate_override=0.06), beta=1.5)['cost_equity']
     results.append(check('MR: rf +1% alone -> cost of equity -0.5% (beta 1.5)', abs((hi - lo) + 0.005) < 1e-12))
 
-    # 6. WACC blends the new cost of equity with after-tax debt
-    w = _coe(base, beta=1.0, rf=0.05, debt_to_equity_pct=100)
-    expected = 0.5 * (0.05 + 0.055) + 0.5 * base.cost_of_debt * (1 - base.tax_rate)
+    # 6. WACC blends the new cost of equity with after-tax debt (debt equal to
+    #    market cap; no statements, so the default BB spread and tax rate)
+    w = _coe(base, beta=1.0, rf=0.05, total_debt=1e9)
+    expected = 0.5 * (0.05 + 0.055) + 0.5 * (0.05 + base.default_credit_spread) * (1 - base.tax_rate)
     results.append(check('WACC with 50/50 debt', close(w['wacc'], expected), f"{w['wacc']:.4%}"))
 
     # 7. Unknown method is rejected
