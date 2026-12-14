@@ -29,7 +29,7 @@ def _inputs(stmt=None, total_debt=0.0, market_cap=1e9, de_pct=0, country=None, b
         symbol='TEST', beta=beta, industry='software', sector='technology', market_cap=market_cap,
         debt_to_equity_pct=de_pct, total_debt=total_debt,
         income_statement=stmt if stmt is not None else pd.DataFrame(),
-        risk_free_rate=rf, beta_price_history=None, country=country,
+        risk_free_rate=rf, beta_price_history=None, country=country, risk_free_rate_source=None,
     )
 
 

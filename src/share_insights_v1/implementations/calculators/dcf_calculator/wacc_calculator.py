@@ -89,7 +89,7 @@ class WACCCalculator:
             price_history_loader=lambda: inputs.beta_price_history,
         )
         beta = calculator.get_beta_with_fallbacks()
-        observed_rf = self._get_risk_free_rate(inputs)
+        observed_rf, rf_source = self._get_risk_free_rate(inputs)
 
         if method == COST_OF_EQUITY_MARKET_RETURN:
             risk_free_rate = observed_rf
@@ -112,18 +112,20 @@ class WACCCalculator:
             'cost_of_equity_method': method,
             'risk_free_rate': risk_free_rate,
             'risk_free_rate_observed': observed_rf,
+            'risk_free_rate_source': rf_source,
             'equity_risk_premium': premium,
             'market_return': market_return,
             'beta': beta,
             'beta_source': calculator.source,
         }
 
-    def _get_risk_free_rate(self, inputs: DCFInputs) -> float:
-        """Risk-free rate from the 10-year treasury, or a scenario override if
-        configured. Before any floor."""
+    def _get_risk_free_rate(self, inputs: DCFInputs) -> Tuple[float, str]:
+        """Risk-free rate (the provider's 10-year government bond yield for the
+        reporting currency, or a scenario override if configured) and where it
+        came from. Before any floor."""
         if self.config.risk_free_rate_override is not None:
-            return self.config.risk_free_rate_override
+            return self.config.risk_free_rate_override, 'override'
         if inputs.risk_free_rate is None:
             debug_print("Warning: Could not fetch risk-free rate, using default")
-            return 0.04  # Default 4%
-        return inputs.risk_free_rate
+            return 0.04, 'default 4% (fetch failed)'
+        return inputs.risk_free_rate, inputs.risk_free_rate_source or 'data provider'

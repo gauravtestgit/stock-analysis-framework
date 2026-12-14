@@ -193,6 +193,7 @@ class DCFEngine:
             'cost_of_equity_method': wacc_data['cost_of_equity_method'],
             'risk_free_rate': wacc_data['risk_free_rate'],
             'risk_free_rate_observed': wacc_data['risk_free_rate_observed'],
+            'risk_free_rate_source': wacc_data['risk_free_rate_source'],
             'equity_risk_premium': wacc_data['equity_risk_premium'],
             'market_return': wacc_data['market_return'],
             'beta': wacc_data['beta'],
