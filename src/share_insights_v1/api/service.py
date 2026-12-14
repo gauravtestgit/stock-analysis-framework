@@ -279,7 +279,7 @@ class AnalysisService:
         analyzers = []
         
         analyzer_info = {
-            'dcf': {'name': 'DCF Valuation', 'applicable_to': ['mature', 'growth', 'reit', 'commodity', 'cyclical']},
+            'dcf': {'name': 'DCF Valuation', 'applicable_to': ['mature', 'growth', 'reit', 'commodity', 'cyclical', 'financial']},
             'technical': {'name': 'Technical Analysis', 'applicable_to': ['all']},
             'comparable': {'name': 'Comparable Analysis', 'applicable_to': ['mature', 'growth', 'financial', 'reit', 'commodity', 'cyclical']},
             'startup': {'name': 'Startup Analysis', 'applicable_to': ['startup']},

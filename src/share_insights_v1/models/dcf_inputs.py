@@ -59,6 +59,12 @@ class DCFInputs:
     market_cap: float
     risk_free_rate: Optional[float]       # 10-year treasury yield as a fraction; None if unavailable
     country: Optional[str] = None         # country of domicile, e.g. 'United States'; sets the tax rate on interest
+    dividends_paid_row: Optional[pd.Series] = None  # cash dividends paid per year (reported negative); None if not reported
+    # Book equity is only needed by the residual income model (banks, insurers,
+    # lenders), so the balance sheet is fetched on first access. The loader
+    # returns common shareholders' equity per year, or None.
+    book_equity_loader: Callable[[], Optional[pd.Series]] = field(default=lambda: None, repr=False)
+    _book_equity_row: object = field(default=_NOT_LOADED, init=False, repr=False)
     # Analyst estimates cost extra requests and only the forward-guidance
     # scenario uses them, so they're fetched on first access.
     forward_estimates_loader: Callable[[], ForwardEstimates] = field(default=ForwardEstimates, repr=False)
@@ -75,6 +81,12 @@ class DCFInputs:
         if self._forward_estimates is None:
             self._forward_estimates = self.forward_estimates_loader()
         return self._forward_estimates
+
+    @property
+    def book_equity_row(self) -> Optional[pd.Series]:
+        if self._book_equity_row is _NOT_LOADED:
+            self._book_equity_row = self.book_equity_loader()
+        return self._book_equity_row
 
     @property
     def beta_price_history(self) -> Optional[BenchmarkPriceHistory]:

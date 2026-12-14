@@ -560,6 +560,7 @@ class YahooFinanceProvider(IDataProvider):
             ebitda_row = get_ebitda_row(income_stmt)
         except KeyError:
             ebitda_row = None
+        dividends_paid_row = self._first_row(cashflow, ('Cash Dividends Paid', 'Common Stock Dividend Paid'))
 
         return DCFInputs(
             symbol=info.get('symbol') or ticker,
@@ -579,9 +580,33 @@ class YahooFinanceProvider(IDataProvider):
             market_cap=info.get('marketCap', 0),
             risk_free_rate=self._get_risk_free_rate(),
             country=info.get('country'),
+            dividends_paid_row=dividends_paid_row,
+            book_equity_loader=lambda: self._get_book_equity(stock, ticker),
             forward_estimates_loader=lambda: self._get_forward_estimates(stock, ticker),
             beta_price_history_loader=lambda: self._get_beta_price_history(ticker, info.get('market')),
         )
+
+    @staticmethod
+    def _first_row(df: Optional[pd.DataFrame], keys) -> Optional[pd.Series]:
+        """The first of `keys` present in a statement, or None."""
+        if df is None or df.empty:
+            return None
+        for key in keys:
+            if key in df.index:
+                return df.loc[key]
+        return None
+
+    def _get_book_equity(self, stock: yf.Ticker, ticker: str) -> Optional[pd.Series]:
+        """Common shareholders' equity per fiscal year end, most recent first
+        (excludes preferred equity, so it matches net income to common)."""
+        try:
+            rate_tracker.track_request(ticker)
+            balance_sheet = stock.balance_sheet
+        except Exception as e:
+            rate_tracker.check_rate_limit_error(str(e), ticker)
+            debug_print(f"Balance sheet unavailable for {ticker}: {e}")
+            return None
+        return self._first_row(balance_sheet, ('Common Stock Equity', 'Stockholders Equity'))
 
     # Broad market index for each Yahoo `info['market']`, used as the
     # benchmark when regressing beta from prices. Markets not listed get no

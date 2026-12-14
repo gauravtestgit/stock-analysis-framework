@@ -4,6 +4,7 @@ from ...interfaces.data_provider import IDataProvider
 from ...models.company import CompanyType
 from ...models.dcf_inputs import DCFInputs
 from ..calculators import dcf_yf_new as dcf_yf
+from ..calculators.residual_income import uses_residual_income, value_equity as residual_income_value
 from ...config.config import FinanceConfig, COST_OF_EQUITY_MARKET_RETURN, other_cost_of_equity_method
 from ...utils.debug_printer import debug_print
 
@@ -78,7 +79,8 @@ class DCFAnalyzer(IAnalyzer):
             if self.run_preset_scenarios:
                 scenarios.update(self._run_preset_scenarios(
                     ticker, inputs, base_tmp_config, metrics, company_type,
-                    sector, industry, quality_grade, base
+                    sector, industry, quality_grade, base,
+                    residual_income=uses_residual_income(inputs, base_tmp_config),
                 ))
 
             dcf_overrides = data.get('dcf_overrides')
@@ -103,10 +105,12 @@ class DCFAnalyzer(IAnalyzer):
 
     def _run_preset_scenarios(self, ticker: str, inputs: DCFInputs, base_tmp_config: FinanceConfig,
                              metrics: Dict[str, Any], company_type, sector: str, industry: str,
-                             quality_grade: str, base: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+                             quality_grade: str, base: Dict[str, Any],
+                             residual_income: bool = False) -> Dict[str, Dict[str, Any]]:
         """Compute the automatic Bull/Bear/Rate-Shock/other-formula/Forward-Guidance
         scenarios. Each runs independently so one failing doesn't affect the Base
-        Case or the others."""
+        Case or the others. Residual income valuations (banks, insurers,
+        lenders) get their own Bull/Bear and no Forward Guidance."""
         # The rate the Base Case actually used, after any floor
         base_rf = base.get('dcf_calculations', {}).get('risk_free_rate')
 
@@ -156,6 +160,20 @@ class DCFAnalyzer(IAnalyzer):
                 'use_forward_guidance_growth': True,
             },
         }
+        if residual_income:
+            preset_overrides = {
+                # Today's excess return over the cost of equity persists in full
+                'bull_high_growth': {'excess_return_persistence': 1.0},
+                # ROE 2 points lower, fading all the way to the cost of equity,
+                # and lower terminal growth
+                'bear': {
+                    'excess_return_persistence': 0.0,
+                    'roe_adjustment': -0.02,
+                    'default_terminal_growth': max(base_tmp_config.default_terminal_growth - 0.010, 0.005),
+                },
+                'rate_shock_100bps': rate_shock,
+                f'coe_{alt_method}': {'cost_of_equity_method': alt_method},
+            }
 
         results = {}
         for name, overrides in preset_overrides.items():
@@ -173,9 +191,14 @@ class DCFAnalyzer(IAnalyzer):
     def _run_scenario(self, ticker: str, inputs: DCFInputs, cfg: FinanceConfig, metrics: Dict[str, Any],
                      company_type, sector: str, industry: str, quality_grade: str,
                      overrides: Dict[str, Any]) -> Dict[str, Any]:
-        """Run one DCF scenario against an adjusted config and shape the result -
-        this is the exact logic the analyzer always ran, now reusable per-scenario."""
-        dcf_calcuations = dcf_yf.get_share_price(ticker_symbol=ticker, config=cfg, inputs=inputs)
+        """Run one scenario against an adjusted config and shape the result.
+        Banks, insurers and lenders are valued with the residual income model,
+        everything else with the FCF DCF; both produce the same result shape."""
+        residual_income = uses_residual_income(inputs, cfg)
+        if residual_income:
+            dcf_calcuations = residual_income_value(inputs, cfg)
+        else:
+            dcf_calcuations = dcf_yf.get_share_price(ticker_symbol=ticker, config=cfg, inputs=inputs)
         share_price = dcf_calcuations.get('share_price', 0) or 0
         equity_value = dcf_calcuations.get('equity_value', 0) or 0
 
@@ -197,8 +220,23 @@ class DCFAnalyzer(IAnalyzer):
 
         recommendation = self._generate_recommendation(upside_downside)
 
+        if residual_income:
+            model_parameters = {
+                'model': 'Residual income (book value + excess returns)',
+                'forecast_years': cfg.residual_income_years,
+                'excess_return_persistence': f"{cfg.excess_return_persistence:.0%}",
+                'roe_adjustment': f"{cfg.roe_adjustment:+.1%}" if cfg.roe_adjustment else None,
+                'terminal_growth': f"{cfg.default_terminal_growth:.1%}",
+            }
+        else:
+            model_parameters = {
+                'max_cagr': f"{cfg.max_cagr_threshold:.1%}",
+                'terminal_growth': f"{cfg.default_terminal_growth:.1%}",
+                'max_terminal_value_ratio': f"{cfg.max_terminal_value_ratio:.0%}",
+            }
+
         return {
-            'method': 'DCF Analysis',
+            'method': 'Residual Income Valuation' if residual_income else 'DCF Analysis',
             'applicable': True,
             'predicted_price': share_price,
             'current_price': current_price,
@@ -209,9 +247,7 @@ class DCFAnalyzer(IAnalyzer):
             'recommendation': recommendation,
             'dcf_calculations': dcf_calcuations,
             'parameters_used': {
-                'max_cagr': f"{cfg.max_cagr_threshold:.1%}",
-                'terminal_growth': f"{cfg.default_terminal_growth:.1%}",
-                'max_terminal_value_ratio': f"{cfg.max_terminal_value_ratio:.0%}",
+                **model_parameters,
                 'sector': sector,
                 'industry': industry,
                 'quality_adjustment': quality_grade,
@@ -234,15 +270,16 @@ class DCFAnalyzer(IAnalyzer):
             return "Hold"
 
     def is_applicable(self, company_type: str) -> bool:
-        """Check if DCF applies to company type - excludes financial companies"""
+        """Check if the valuation applies to a company type. Financial companies
+        are included: banks, insurers and lenders get the residual income model,
+        the rest of the sector the normal DCF (see uses_residual_income)."""
         applicable_types = [
             CompanyType.MATURE_PROFITABLE.value,
             CompanyType.GROWTH_PROFITABLE.value,
             CompanyType.TURNAROUND.value,
             CompanyType.CYCLICAL.value,
             CompanyType.COMMODITY.value,
-            CompanyType.REIT.value
+            CompanyType.REIT.value,
+            CompanyType.FINANCIAL.value,
         ]
-        # Exclude financial companies as they have different business models
-        excluded_types = [CompanyType.FINANCIAL.value, CompanyType.ETF.value]
-        return company_type in applicable_types and company_type not in excluded_types
+        return company_type in applicable_types

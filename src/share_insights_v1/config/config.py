@@ -83,6 +83,33 @@ class FinanceConfig:
     # Return configs
     years: int = 5
 
+    # Residual income (excess return) model for banks, lenders and insurers
+    # (see calculators/residual_income.py). For them debt is raw material, not
+    # financing, so the FCF/WACC DCF doesn't fit and Yahoo reports no EBITDA.
+    #   value = book equity + PV of (ROE - cost of equity) x book equity
+    # Financial Services companies use it when their industry is listed here,
+    # their symbol is listed, or they report no EBITDA. The rest of the sector
+    # (card networks, asset managers, exchanges) uses the normal DCF.
+    residual_income_industries: tuple = (
+        'Banks - Diversified', 'Banks - Regional', 'Mortgage Finance',
+        'Insurance - Life', 'Insurance - Property & Casualty', 'Insurance - Diversified',
+        'Insurance - Reinsurance', 'Insurance - Specialty',
+    )
+    # Lenders whose statements happen to include EBITDA
+    residual_income_symbols: tuple = ('KLAR',)
+    # ROE fades linearly from its recent average (year 1) to the long-run ROE
+    # (final year) over residual_income_years. Long-run ROE = cost of equity +
+    # excess_return_persistence x (recent ROE - cost of equity) when ROE is
+    # above the cost of equity; below it, ROE recovers fully to the cost of
+    # equity (a business earning less than its cost of equity recovers or
+    # shrinks; it doesn't destroy value forever). roe_adjustment shifts the
+    # starting ROE (the bear scenario uses it).
+    residual_income_years: int = 5
+    excess_return_persistence: float = 0.5
+    roe_adjustment: float = 0.0
+    # Years of history averaged for ROE and the dividend payout ratio
+    residual_income_history_years: int = 4
+
     # Cost of debt (see dcf_calculator/cost_of_debt.py):
     #   pre-tax = rf + credit spread for the rating implied by interest coverage,
     #   coverage = operating income / interest expense, both summed over the last

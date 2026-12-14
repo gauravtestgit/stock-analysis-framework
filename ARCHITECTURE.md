@@ -108,7 +108,8 @@ curl -X POST http://localhost:8000/analyze/AAPL
 # Mature: Profitable, established, positive FCF
 # Growth: Profitable, high growth, expanding
 # Startup: Loss-making, early stage, high burn rate
-# Financial: Banks, insurance, REITs (no DCF)
+# Financial: the Financial Services sector. Banks, insurers and lenders get the
+#   residual income model, the rest of the sector the normal DCF (see DCF Analyzer)
 ```
 
 ### 2. Specialized Analyzers (14 Total)
@@ -136,6 +137,22 @@ curl -X POST http://localhost:8000/analyze/AAPL
     No interest data → BB spread
   - Tax shield: 0% when pretax income over those years sums to a loss, else the
     statutory rate for the company's country (`FinanceConfig.country_tax_rates`), else 21%
+- **Banks, insurers and lenders** (`calculators/residual_income.py`) are valued with a
+  residual income model instead, because for them debt is raw material rather than
+  financing and Yahoo reports no EBITDA or FCF. A Financial Services company uses it when
+  its industry is in `FinanceConfig.residual_income_industries` (banks, insurance, mortgage
+  finance), its symbol is in `residual_income_symbols` (KLAR), or it reports no EBITDA.
+  Card networks, asset managers and exchanges keep the normal DCF.
+  - value = book equity + PV of (ROE − cost of equity) × opening book equity over 5 years
+    + a terminal value of the following year's residual income ÷ (cost of equity − g)
+  - ROE = net income ÷ prior year-end common equity, summed over up to 4 years and paired
+    by date; payout = dividends ÷ net income over the same years. Book equity grows by
+    retained earnings
+  - ROE fades linearly to a long-run ROE: cost of equity + half the current excess
+    (`excess_return_persistence`); ROE below the cost of equity recovers to it
+  - Same CAPM cost of equity as the DCF. Scenarios: Bull keeps the full excess, Bear cuts
+    ROE by 2 points and fades it to the cost of equity, plus Rate Shock and the other
+    cost-of-equity formula. No Forward Guidance scenario
 - Terminal value (hybrid: perpetuity growth + EV/EBITDA multiple, averaged), with a
   configurable dominance cap so terminal value can't silently swamp the valuation
 - Quality adjustments for data reliability
@@ -789,7 +806,9 @@ python migrate_investment_theses.py
 
 1. **News Data Freshness**: yfinance may return stale news for small-cap stocks
 2. **SEC EDGAR**: Only available for US companies
-3. **DCF Limitations**: Not applicable for financial companies or loss-making startups.
+3. **DCF Limitations**: Not applicable for loss-making startups. The residual income model
+   for banks and insurers uses GAAP net income, which for Berkshire-style holders includes
+   unrealized investment gains and overstates ROE.
    The Base Case's growth-rate cap is sector/quality-adjusted, not company-specific, so it
    can still understate genuine hypergrowth names - the automatic "Bull (High Growth)"
    scenario and the Custom-scenario endpoint exist specifically to surface what the model
