@@ -46,18 +46,28 @@ def _net_income_row(income_statement: pd.DataFrame) -> Optional[pd.Series]:
     return None
 
 
+def _reported(row: Optional[pd.Series], date) -> Optional[float]:
+    if row is None or date not in row.index or pd.isna(row[date]):
+        return None
+    return abs(float(row[date]))
+
+
 def historical_returns(net_income: pd.Series, book_equity: pd.Series,
-                       dividends_paid: Optional[pd.Series], years: int) -> Tuple[float, float, int, str]:
-    """(ROE, dividend payout ratio, years used, basis) over the most recent
-    `years` fiscal years.
+                       dividends_paid: Optional[pd.Series], years: int,
+                       share_buybacks: Optional[pd.Series] = None) -> Tuple[float, float, int, str]:
+    """(ROE, payout ratio, years used, basis) over the most recent `years`
+    fiscal years.
 
     ROE = summed net income / summed book equity at the start of each year, so
     each year's profit is paired with the prior year end's equity by date, not
     by column position (statements sometimes skip a year). When no year has a
     prior balance sheet, the latest year's ending equity is used instead
-    (basis 'ending_equity'). Payout = summed dividends / summed net income for
-    the years with a dividend figure, 0 when there's no dividend line or
-    earnings sum to a loss, capped at 100%."""
+    (basis 'ending_equity').
+
+    Payout = (dividends + share buybacks) / net income, summed over the years
+    that report either figure; both take money out of book equity, so leaving
+    buybacks out would grow book (and the value of high-ROE banks) too fast.
+    0 when neither is reported or earnings sum to a loss, capped at 100%."""
     equity = book_equity.dropna()
     pairs: List[Tuple[pd.Timestamp, float, float]] = []
     for date, income in net_income.dropna().items():
@@ -83,12 +93,14 @@ def historical_returns(net_income: pd.Series, book_equity: pd.Series,
     roe = total_income / total_equity
 
     payout = 0.0
-    if dividends_paid is not None:
-        with_dividend = [p for p in pairs if p[0] in dividends_paid.index and pd.notna(dividends_paid[p[0]])]
-        income_with_dividend = sum(p[1] for p in with_dividend)
-        if income_with_dividend > 0:
-            paid = sum(abs(float(dividends_paid[p[0]])) for p in with_dividend)
-            payout = min(paid / income_with_dividend, 1.0)
+    paid, income_with_payout = 0.0, 0.0
+    for date, income, _ in pairs:
+        amounts = [a for a in (_reported(dividends_paid, date), _reported(share_buybacks, date)) if a is not None]
+        if amounts:
+            paid += sum(amounts)
+            income_with_payout += income
+    if income_with_payout > 0:
+        payout = min(paid / income_with_payout, 1.0)
     return roe, payout, len(pairs), basis
 
 
@@ -116,7 +128,8 @@ def value_equity(inputs: DCFInputs, config: FinanceConfig) -> Dict:
         raise ValueError("Book equity is not positive, so the residual income model can't value it")
 
     roe, payout, roe_years, roe_basis = historical_returns(
-        net_income, book_equity, inputs.dividends_paid_row, config.residual_income_history_years)
+        net_income, book_equity, inputs.dividends_paid_row, config.residual_income_history_years,
+        share_buybacks=inputs.share_buybacks_row)
 
     equity = WACCCalculator(config).cost_of_equity(inputs)
     cost_equity = equity['cost_equity']

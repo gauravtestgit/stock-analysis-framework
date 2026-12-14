@@ -60,6 +60,7 @@ class DCFInputs:
     risk_free_rate: Optional[float]       # 10-year treasury yield as a fraction; None if unavailable
     country: Optional[str] = None         # country of domicile, e.g. 'United States'; sets the tax rate on interest
     dividends_paid_row: Optional[pd.Series] = None  # cash dividends paid per year (reported negative); None if not reported
+    share_buybacks_row: Optional[pd.Series] = None  # cash spent buying back common stock per year (reported negative); None if not reported
     # Book equity is only needed by the residual income model (banks, insurers,
     # lenders), so the balance sheet is fetched on first access. The loader
     # returns common shareholders' equity per year, or None.

@@ -561,6 +561,7 @@ class YahooFinanceProvider(IDataProvider):
         except KeyError:
             ebitda_row = None
         dividends_paid_row = self._first_row(cashflow, ('Cash Dividends Paid', 'Common Stock Dividend Paid'))
+        share_buybacks_row = self._first_row(cashflow, ('Common Stock Payments', 'Repurchase Of Capital Stock'))
 
         return DCFInputs(
             symbol=info.get('symbol') or ticker,
@@ -581,6 +582,7 @@ class YahooFinanceProvider(IDataProvider):
             risk_free_rate=self._get_risk_free_rate(),
             country=info.get('country'),
             dividends_paid_row=dividends_paid_row,
+            share_buybacks_row=share_buybacks_row,
             book_equity_loader=lambda: self._get_book_equity(stock, ticker),
             forward_estimates_loader=lambda: self._get_forward_estimates(stock, ticker),
             beta_price_history_loader=lambda: self._get_beta_price_history(ticker, info.get('market')),

@@ -107,7 +107,7 @@ class FinanceConfig:
     residual_income_years: int = 5
     excess_return_persistence: float = 0.5
     roe_adjustment: float = 0.0
-    # Years of history averaged for ROE and the dividend payout ratio
+    # Years of history averaged for ROE and the payout ratio (dividends + buybacks)
     residual_income_history_years: int = 4
 
     # Cost of debt (see dcf_calculator/cost_of_debt.py):

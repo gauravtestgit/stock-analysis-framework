@@ -146,8 +146,8 @@ curl -X POST http://localhost:8000/analyze/AAPL
   - value = book equity + PV of (ROE − cost of equity) × opening book equity over 5 years
     + a terminal value of the following year's residual income ÷ (cost of equity − g)
   - ROE = net income ÷ prior year-end common equity, summed over up to 4 years and paired
-    by date; payout = dividends ÷ net income over the same years. Book equity grows by
-    retained earnings
+    by date; payout = (dividends + share buybacks) ÷ net income over the same years. Book
+    equity grows by the earnings not paid out either way
   - ROE fades linearly to a long-run ROE: cost of equity + half the current excess
     (`excess_return_persistence`); ROE below the cost of equity recovers to it
   - Same CAPM cost of equity as the DCF. Scenarios: Bull keeps the full excess, Bear cuts

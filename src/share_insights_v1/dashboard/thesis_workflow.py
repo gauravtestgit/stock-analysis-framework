@@ -322,7 +322,7 @@ def display_dcf_details(data, ticker=None):
                     f"book value ({base_dc['book_value_per_share']:.2f}/share) plus the present value of "
                     f"returns above the cost of equity. Recent ROE {base_dc['roe_recent']:.1%} "
                     f"({base_dc['roe_years']} yr avg) fades to {base_dc['long_run_roe']:.1%} over "
-                    f"{len(base_dc.get('projection', []))} years; payout {base_dc['payout_ratio']:.0%}. Bull keeps today's excess "
+                    f"{len(base_dc.get('projection', []))} years; payout (dividends + buybacks) {base_dc['payout_ratio']:.0%}. Bull keeps today's excess "
                     "return in full; Bear cuts ROE by 2 points and fades it to the cost of equity. "
                     "Growth, EV/EBITDA and terminal-value-cap inputs in the custom scenario don't apply."
                 )

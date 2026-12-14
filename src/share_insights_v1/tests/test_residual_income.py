@@ -37,7 +37,7 @@ YEARS = ['2025-12-31', '2024-12-31', '2023-12-31', '2022-12-31']
 
 def _inputs(net_income=(15, 15, 15, 15), book=(100, 100, 100, 100), dividends=(-9, -9, -9, -9),
             sector='Financial Services', industry='Banks - Regional', symbol='BANK', ebitda=None,
-            beta=1.0, rf=0.045, shares=10.0):
+            beta=1.0, rf=0.045, shares=10.0, buybacks=None):
     income = pd.DataFrame({'Net Income Common Stockholders': _series(net_income, YEARS[:len(net_income)])}).T
     return DCFInputs(
         symbol=symbol, fcf_row=None, ebitda_row=ebitda, income_statement=income,
@@ -45,6 +45,7 @@ def _inputs(net_income=(15, 15, 15, 15), book=(100, 100, 100, 100), dividends=(-
         debt_to_equity_pct=0, ev_to_ebitda=None, beta=beta, sector=sector, industry=industry,
         market_cap=200.0, risk_free_rate=rf, country='United States',
         dividends_paid_row=_series(dividends, YEARS[:len(dividends)]) if dividends is not None else None,
+        share_buybacks_row=_series(buybacks, YEARS[:len(buybacks)]) if buybacks is not None else None,
         book_equity_loader=lambda: _series(book, YEARS[:len(book)]) if book is not None else None,
     )
 
@@ -92,6 +93,14 @@ def main():
     _, payout, _, _ = ri.historical_returns(ni, be, div, 4)
     r.append(check('payout uses only years with a dividend figure', close(payout, (6 + 5.5) / (12 + 11)),
                    f'({payout:.4f})'))
+    # Buybacks count as payout alongside dividends; a year with only one of
+    # them still counts, a year with neither is left out
+    bb = _series([-3, None, -2, None], YEARS)
+    _, payout, _, _ = ri.historical_returns(ni, be, div, 4, share_buybacks=bb)
+    r.append(check('payout = (dividends + buybacks) / NI over years reporting either',
+                   close(payout, (6 + 3 + 5.5 + 0 + 2) / (12 + 11 + 10)), f'({payout:.4f})'))
+    _, payout, _, _ = ri.historical_returns(ni, be, None, 4, share_buybacks=bb)
+    r.append(check('buybacks only (no dividend line)', close(payout, (3 + 2) / (12 + 10)), f'({payout:.4f})'))
     _, payout, _, _ = ri.historical_returns(ni, be, _series([-30, -30, -30, -30], YEARS), 4)
     r.append(check('payout capped at 100%', payout == 1.0))
     _, payout, _, _ = ri.historical_returns(_series([-5, -5, -5, -5], YEARS), be, div, 4)
@@ -117,6 +126,10 @@ def main():
                    f"({v['implied_price_to_book']:.6f})"))
     r.append(check('per share = equity / shares', close(v['share_price'], 2.25 * 100 / 10)))
     r.append(check('book value per share', close(v['book_value_per_share'], 10.0)))
+    # Same 60% payout split into dividends 6 + buybacks 3 -> same answer
+    v = ri.value_equity(_inputs(dividends=(-6, -6, -6, -6), buybacks=(-3, -3, -3, -3)), c)
+    r.append(check('value_equity counts buybacks in payout', close(v['payout_ratio'], 0.6)
+                   and close(v['implied_price_to_book'], 2.25)))
 
     # ROE equal to Ke -> worth exactly book
     v = ri.value_equity(_inputs(net_income=(10, 10, 10, 10)), FinanceConfig(**ERP))
