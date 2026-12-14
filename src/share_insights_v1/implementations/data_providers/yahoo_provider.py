@@ -1,7 +1,8 @@
 import yfinance as yf
 import logging
 import pandas as pd
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Tuple
+from ...config.risk_free_rates import LOCAL_RISK_FREE_RATES
 from ...interfaces.data_provider import IDataProvider
 from ...models.financial_metrics import FinancialMetrics
 from ...models.dcf_inputs import DCFInputs, ForwardEstimates, AnalystEstimate, BenchmarkPriceHistory
@@ -561,6 +562,10 @@ class YahooFinanceProvider(IDataProvider):
         except KeyError:
             ebitda_row = None
 
+        # Cash flows are discounted at the yield of the currency they're reported in
+        risk_free_rate, risk_free_rate_source = self._get_risk_free_rate(
+            info.get('financialCurrency') or info.get('currency'))
+
         return DCFInputs(
             symbol=info.get('symbol') or ticker,
             fcf_row=fcf_row,
@@ -577,8 +582,9 @@ class YahooFinanceProvider(IDataProvider):
             sector=info.get('sector', ''),
             industry=info.get('industry', ''),
             market_cap=info.get('marketCap', 0),
-            risk_free_rate=self._get_risk_free_rate(),
+            risk_free_rate=risk_free_rate,
             country=info.get('country'),
+            risk_free_rate_source=risk_free_rate_source,
             forward_estimates_loader=lambda: self._get_forward_estimates(stock, ticker),
             beta_price_history_loader=lambda: self._get_beta_price_history(ticker, info.get('market')),
         )
@@ -607,14 +613,20 @@ class YahooFinanceProvider(IDataProvider):
             return None
         return BenchmarkPriceHistory(stock_close, benchmark_close, benchmark)
 
-    def _get_risk_free_rate(self) -> Optional[float]:
-        """10-year US treasury yield (^TNX is quoted in percent)."""
+    def _get_risk_free_rate(self, currency: Optional[str]) -> Tuple[Optional[float], Optional[str]]:
+        """10-year government bond yield for the reporting currency, and where
+        it came from. Yahoo has no NZ or AU yield quote, so NZD and AUD use the
+        hand-maintained table in config/risk_free_rates.py; every other
+        currency uses the live US 10-year Treasury (^TNX, quoted in percent)."""
+        manual = LOCAL_RISK_FREE_RATES.get(currency)
+        if manual:
+            return manual.rate, f"{manual.source} (manual, as of {manual.as_of})"
         try:
             rate_tracker.track_request('^TNX')
-            return yf.Ticker('^TNX').info['previousClose'] / 100
+            return yf.Ticker('^TNX').info['previousClose'] / 100, 'US 10-year Treasury (^TNX)'
         except Exception as e:
             rate_tracker.check_rate_limit_error(str(e), '^TNX')
-            return None
+            return None, None
 
     def _get_forward_estimates(self, stock: yf.Ticker, ticker: str) -> ForwardEstimates:
         def _num(value):

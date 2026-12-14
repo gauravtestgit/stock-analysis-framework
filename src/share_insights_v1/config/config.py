@@ -139,7 +139,10 @@ class FinanceConfig:
     #       The original formula. The premium is whatever is left after rf, so it
     #       shrinks as rf rises (3.07% at rf 4.93%), and for beta > 1 a higher rf
     #       lowers cost_equity. No floor is applied.
-    # rf is the live 10-year Treasury yield unless risk_free_rate_override is set.
+    # rf is the 10-year government bond yield of the company's reporting
+    # currency: live US Treasury (^TNX) for most, the hand-maintained table in
+    # config/risk_free_rates.py for NZD and AUD, unless risk_free_rate_override
+    # is set. The floor applies to all of them.
     # An explicit override is used as given, never floored.
     # The default comes from DCF_COST_OF_EQUITY_METHOD (see
     # default_cost_of_equity_method); every DCF also runs the other formula as a
@@ -149,12 +152,12 @@ class FinanceConfig:
     risk_free_rate_floor: float = 0.04
     market_return: float = 0.08
 
-    # Not read by the DCF, which uses the live 10-year Treasury yield
+    # Not read by the DCF, which uses the 10-year government bond yield above
     risk_free_rate: float = 0.045
 
     # DCF scenario levers - defaults reproduce the historical (uncapped/live-fetched) behavior
     max_terminal_value_ratio: float = 1.0  # 1.0 = terminal value dominance cap disabled
-    risk_free_rate_override: Optional[float] = None  # None = live-fetch ^TNX
+    risk_free_rate_override: Optional[float] = None  # None = the reporting currency's 10-year yield
     use_forward_guidance_growth: bool = False  # True = prefer analyst next-year consensus
     # growth over historical CAGR, falling back to historical CAGR when coverage is thin
     
