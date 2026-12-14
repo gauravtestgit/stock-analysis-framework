@@ -57,7 +57,7 @@ class DCFInputs:
     sector: str
     industry: str
     market_cap: float
-    risk_free_rate: Optional[float]       # 10-year treasury yield as a fraction; None if unavailable
+    risk_free_rate: Optional[float]       # 10-year government bond yield in the reporting currency, as a fraction; None if unavailable
     country: Optional[str] = None         # country of domicile, e.g. 'United States'; sets the tax rate on interest
     dividends_paid_row: Optional[pd.Series] = None  # cash dividends paid per year (reported negative); None if not reported
     share_buybacks_row: Optional[pd.Series] = None  # cash spent buying back common stock per year (reported negative); None if not reported
@@ -66,6 +66,7 @@ class DCFInputs:
     # returns common shareholders' equity per year, or None.
     book_equity_loader: Callable[[], Optional[pd.Series]] = field(default=lambda: None, repr=False)
     _book_equity_row: object = field(default=_NOT_LOADED, init=False, repr=False)
+    risk_free_rate_source: Optional[str] = None  # where risk_free_rate came from, e.g. 'US 10-year Treasury (^TNX)'
     # Analyst estimates cost extra requests and only the forward-guidance
     # scenario uses them, so they're fetched on first access.
     forward_estimates_loader: Callable[[], ForwardEstimates] = field(default=ForwardEstimates, repr=False)

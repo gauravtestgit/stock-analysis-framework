@@ -328,10 +328,12 @@ def display_dcf_details(data, ticker=None):
                 )
             base_method = base_dc.get('cost_of_equity_method')
             if base_method:
+                rf_source = base_dc.get('risk_free_rate_source')
+                rf_note = f" Risk-free rate: {rf_source}." if rf_source else ""
                 st.caption(
                     f"Base Case cost of equity uses the {_COE_METHOD_NAMES.get(base_method, base_method)} "
                     f"(set by {COST_OF_EQUITY_ENV_VAR}). Fixed premium: risk-free rate + beta × premium. "
-                    "Market return: risk-free rate + beta × (market return − risk-free rate)."
+                    f"Market return: risk-free rate + beta × (market return − risk-free rate).{rf_note}"
                 )
 
     forward_guidance_scenario = scenarios.get('forward_guidance', {})

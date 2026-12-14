@@ -127,8 +127,12 @@ curl -X POST http://localhost:8000/analyze/AAPL
   - `equity_risk_premium` (default): `max(rf, 4%) + beta × 5.5%`, a fixed premium
   - `market_return`: `rf + beta × (8% − rf)`, the original formula, where the premium is
     whatever is left after rf
-  - rf is the live 10-year US Treasury yield (`^TNX`). The 4% floor applies only to the
-    live yield under the fixed-premium formula, never to an explicit override
+  - rf is the 10-year government bond yield of the currency the company reports in
+    (Yahoo `financialCurrency`): the live US Treasury yield (`^TNX`) for most currencies,
+    and for NZD and AUD a hand-maintained table in `config/risk_free_rates.py` (Yahoo has
+    no NZ/AU yield quote), to be updated after RBNZ / RBA rate decisions. So BHP, which
+    reports in USD, uses the US yield. The 4% floor applies only to the provider's yield
+    under the fixed-premium formula, never to an explicit override
   - Weights are at market value: debt ÷ (debt + market cap). Book debt-to-equity is only
     a fallback when there's no market cap
   - Cost of debt (`dcf_calculator/cost_of_debt.py`) = rf + the credit spread for the

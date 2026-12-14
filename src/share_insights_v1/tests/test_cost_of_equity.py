@@ -20,7 +20,7 @@ def _inputs(beta=1.5, rf=0.0493, debt_to_equity_pct=0, total_debt=0.0):
     return SimpleNamespace(
         symbol='TEST', beta=beta, industry='software', sector='technology', market_cap=1e9,
         debt_to_equity_pct=debt_to_equity_pct, total_debt=total_debt, income_statement=pd.DataFrame(),
-        risk_free_rate=rf, beta_price_history=None, country=None,
+        risk_free_rate=rf, beta_price_history=None, country=None, risk_free_rate_source=None,
     )
 
 
