@@ -1702,6 +1702,10 @@ def render_summary_table(successful_results):
         row_cols[4].markdown(f'<div class="la-linktable-c">{rec_pill_html(rec.get("recommendation", "N/A"))}</div>', unsafe_allow_html=True)
         row_cols[5].markdown(f'<div class="la-linktable-c">{rec.get("confidence", "N/A")}</div>', unsafe_allow_html=True)
 
+    flagged = [t for t, d in successful_results.items() if d.get('attention_note')]
+    if flagged:
+        st.caption(f"⚠️ Check manually: {', '.join(flagged)}. Open a stock to see why.")
+
     open_ticker = st.session_state.get('la_open_ticker_dialog')
     if open_ticker and open_ticker in successful_results:
         _render_stock_detail_dialog(open_ticker, successful_results)
@@ -1739,6 +1743,8 @@ def render_stock_detail(ticker, data):
         ], cols=2)
 
     st.caption(f"Confidence: {rec.get('confidence', 'N/A')}")
+    if data.get('attention_note'):
+        st.warning(f"**Check manually before relying on this.** {data['attention_note']}")
 
     tabs = st.tabs(list(TAB_GROUPS.keys()))
     for tab, group_name in zip(tabs, TAB_GROUPS.keys()):

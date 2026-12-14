@@ -107,6 +107,7 @@ async def analyze_stock(ticker: str, request: AnalysisRequest = None):
             analyses=result.get('analyses', {}),
             financial_metrics=result.get('financial_metrics'),
             final_recommendation=result.get('final_recommendation'),
+            attention_note=result.get('attention_note'),
             status="completed",
             batch_analysis_id=result.get('batch_analysis_id')
         )
