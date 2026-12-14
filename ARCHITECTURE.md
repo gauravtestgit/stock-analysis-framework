@@ -128,6 +128,14 @@ curl -X POST http://localhost:8000/analyze/AAPL
     whatever is left after rf
   - rf is the live 10-year US Treasury yield (`^TNX`). The 4% floor applies only to the
     live yield under the fixed-premium formula, never to an explicit override
+  - Weights are at market value: debt ÷ (debt + market cap). Book debt-to-equity is only
+    a fallback when there's no market cap
+  - Cost of debt (`dcf_calculator/cost_of_debt.py`) = rf + the credit spread for the
+    rating implied by interest coverage (operating income ÷ interest expense, summed over
+    the last 4 years), from Damodaran's January 2026 table in `FinanceConfig.credit_spreads`.
+    No interest data → BB spread
+  - Tax shield: 0% when pretax income over those years sums to a loss, else the
+    statutory rate for the company's country (`FinanceConfig.country_tax_rates`), else 21%
 - Terminal value (hybrid: perpetuity growth + EV/EBITDA multiple, averaged), with a
   configurable dominance cap so terminal value can't silently swamp the valuation
 - Quality adjustments for data reliability

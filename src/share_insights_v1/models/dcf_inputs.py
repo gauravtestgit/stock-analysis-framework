@@ -58,6 +58,7 @@ class DCFInputs:
     industry: str
     market_cap: float
     risk_free_rate: Optional[float]       # 10-year treasury yield as a fraction; None if unavailable
+    country: Optional[str] = None         # country of domicile, e.g. 'United States'; sets the tax rate on interest
     # Analyst estimates cost extra requests and only the forward-guidance
     # scenario uses them, so they're fetched on first access.
     forward_estimates_loader: Callable[[], ForwardEstimates] = field(default=ForwardEstimates, repr=False)

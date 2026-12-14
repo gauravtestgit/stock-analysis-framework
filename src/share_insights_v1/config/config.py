@@ -81,9 +81,53 @@ class FinanceConfig:
     use_default_ebitda_multiple: bool = False
     
     # Return configs
-    cost_of_debt: float = 0.055  # Updated for 2024-2025 environment
-    tax_rate: float = 0.21
     years: int = 5
+
+    # Cost of debt (see dcf_calculator/cost_of_debt.py):
+    #   pre-tax = rf + credit spread for the rating implied by interest coverage,
+    #   coverage = operating income / interest expense, both summed over the last
+    #   coverage_years years, so one bad year doesn't set the rating.
+    # Spreads: Damodaran, large non-financial firms, January 2026
+    # (pages.stern.nyu.edu/~adamodar/New_Home_Page/datafile/ratings.html).
+    # Rows are (coverage must exceed, rating, spread), highest first.
+    credit_spreads: tuple = (
+        (8.5, 'AAA', 0.0040),
+        (6.5, 'AA', 0.0055),
+        (5.5, 'A+', 0.0070),
+        (4.25, 'A', 0.0078),
+        (3.0, 'A-', 0.0089),
+        (2.5, 'BBB', 0.0111),
+        (2.25, 'BB+', 0.0138),
+        (2.0, 'BB', 0.0184),
+        (1.75, 'B+', 0.0275),
+        (1.5, 'B', 0.0321),
+        (1.25, 'B-', 0.0509),
+        (0.8, 'CCC', 0.0885),
+        (0.65, 'CC', 0.1261),
+        (0.2, 'C', 0.1600),
+        (float('-inf'), 'D', 0.1900),
+    )
+    coverage_years: int = 4
+    # Used when interest expense or operating income isn't reported
+    default_credit_rating: str = 'BB'
+    default_credit_spread: float = 0.0184
+
+    # Tax shield on interest: zero when pretax income over coverage_years sums to
+    # a loss, else the headline statutory corporate rate for the company's
+    # country (Yahoo's country name), else tax_rate.
+    tax_rate: float = 0.21
+    country_tax_rates: Dict[str, float] = field(default_factory=lambda: {
+        'United States': 0.21,
+        'Australia': 0.30,
+        'New Zealand': 0.28,
+        'Canada': 0.265,
+        'United Kingdom': 0.25,
+        'Ireland': 0.125,
+        'Netherlands': 0.258,
+        'Sweden': 0.206,
+        'Singapore': 0.17,
+        'Hong Kong': 0.165,
+    })
 
     # Cost of equity (CAPM). cost_of_equity_method picks the formula:
     #   COST_OF_EQUITY_ERP ('equity_risk_premium'):
