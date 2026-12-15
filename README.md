@@ -96,14 +96,23 @@ The Base Case uses the formula you set. Every DCF also runs the other formula as
 
 ### Sector and industry settings
 
-`industry_configs` sets three values per sector or industry: a growth cap (`max_cagr`), `terminal_growth`, and an exit `ev_ebitda_multiple`. The analyzer looks up the company's industry first, then its sector, then falls back to the defaults above. Two adjustments follow:
+`industry_configs` sets three values per sector or industry: a growth cap (`max_cagr`), `terminal_growth`, and an exit `ev_ebitda_multiple`. The analyzer looks up the company's industry first, then its sector, then falls back to the defaults above. Three adjustments follow, in this order:
 
+- **Company type** (`company_type_adjustments`, set by the classifier):
+
+  | Type | Growth cap | Terminal growth | Other |
+  |---|---|---|---|
+  | Mature profitable | ×1.0 | +0 | DCF confidence shown as High (Medium for every other type) |
+  | Growth profitable | ×1.2 | +0.5% | — |
+  | Cyclical | ×0.8 | −0.5% | — |
+  | Turnaround | ×1.5 | +0 | Sector multiples ×0.8 (EV/EBITDA, P/E, P/S, P/B); 20% off the final DCF value per share |
+  | Commodity, REIT, financial | no entry, so sector settings unchanged | | |
+
+  The turnaround ×0.8 applies to the exit multiple only when the sector multiple is used, and to all four multiples in the Comparable analysis.
 - **Quality grade:** the growth cap and exit multiple are multiplied by 1.1 for grade A, 1.0 for B, 0.9 for C and 0.8 for D.
 - **Limits:** the growth cap stays between 2% and 30%, and terminal growth between 1% and 4%.
 
 For the exit multiple, the analyzer uses the company's own reported EV/EBITDA when it's between 0× and 25×; otherwise it uses the sector multiple.
-
-> **Known issue:** `company_type_adjustments` (growth multipliers per company type, the 20% turnaround discount) are defined but not applied. The analyzer passes the company type as text, and the table is keyed by enum, so the lookup never matches. Every company type currently gets the same sector settings.
 
 ### Risk-free rate
 
