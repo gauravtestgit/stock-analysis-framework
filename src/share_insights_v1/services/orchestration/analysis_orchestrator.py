@@ -282,7 +282,9 @@ class AnalysisOrchestrator:
         ]:
             applicable.extend([AnalysisType.DCF, AnalysisType.COMPARABLE])
         elif company_type == CompanyType.FINANCIAL.value:
-            applicable.append(AnalysisType.COMPARABLE)
+            # DCFAnalyzer values banks, insurers and lenders with the residual
+            # income model and the rest of the sector with the normal DCF
+            applicable.extend([AnalysisType.DCF, AnalysisType.COMPARABLE])
         elif company_type == CompanyType.ETF.value:
             # ETFs get technical analysis and analyst consensus for price targets
             # No DCF/Comparable as ETFs don't have traditional financials

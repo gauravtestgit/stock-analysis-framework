@@ -60,6 +60,11 @@ class WACCCalculator:
             return book_ratio / (1 + book_ratio), 'book'
         return 0.0, 'none'
 
+    def cost_of_equity(self, inputs: DCFInputs) -> Dict:
+        """CAPM cost of equity on its own, for valuations that discount equity
+        cash flows directly (the residual income model)."""
+        return self._calculate_cost_of_equity(inputs)
+
     def _calculate_cost_of_equity(self, inputs: DCFInputs) -> Dict:
         """Calculate cost of equity using CAPM, with the formula chosen by
         config.cost_of_equity_method (see FinanceConfig for both formulas).

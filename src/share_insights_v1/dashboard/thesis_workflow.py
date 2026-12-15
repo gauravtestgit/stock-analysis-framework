@@ -316,6 +316,16 @@ def display_dcf_details(data, ticker=None):
         if rows:
             st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
             base_dc = scenarios.get('base_case', {}).get('dcf_calculations', {})
+            if base_dc.get('valuation_model') == 'residual_income':
+                st.caption(
+                    "Valued with a residual income model, as for banks, insurers and lenders: "
+                    f"book value ({base_dc['book_value_per_share']:.2f}/share) plus the present value of "
+                    f"returns above the cost of equity. Recent ROE {base_dc['roe_recent']:.1%} "
+                    f"({base_dc['roe_years']} yr avg) fades to {base_dc['long_run_roe']:.1%} over "
+                    f"{len(base_dc.get('projection', []))} years; payout (dividends + buybacks) {base_dc['payout_ratio']:.0%}. Bull keeps today's excess "
+                    "return in full; Bear cuts ROE by 2 points and fades it to the cost of equity. "
+                    "Growth, EV/EBITDA and terminal-value-cap inputs in the custom scenario don't apply."
+                )
             base_method = base_dc.get('cost_of_equity_method')
             if base_method:
                 rf_source = base_dc.get('risk_free_rate_source')
