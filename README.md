@@ -60,6 +60,101 @@ python run_dashboard.py  # Dashboard on port 8501
 13. **Industry Analysis** - Sector trends
 14. **Peer Comparison** - Direct benchmarking
 
+## ⚙️ DCF Configuration
+
+The DCF analyzer values most companies with a free cash flow DCF. Banks, insurers and lenders use a residual income model instead (book value plus the value of returns above the cost of equity). Settings live in four places. **Restart the API (and dashboard) after changing any of them**, because a running server keeps the old values.
+
+| What | Where |
+|---|---|
+| Cost-of-equity formula | `DCF_COST_OF_EQUITY_METHOD` in `.env` |
+| Rates, premiums, caps, sector settings, residual income settings | `FinanceConfig` in `src/share_insights_v1/config/config.py` |
+| NZ and AU 10-year bond yields | `src/share_insights_v1/config/risk_free_rates.py` |
+| Stocks to check by hand | `src/share_insights_v1/config/attention_list.py` |
+
+### Cost of equity formula
+
+```bash
+# .env
+DCF_COST_OF_EQUITY_METHOD=equity_risk_premium   # default: risk-free rate + beta × 5.5%
+# DCF_COST_OF_EQUITY_METHOD=market_return       # risk-free rate + beta × (8% − risk-free rate)
+```
+
+The Base Case uses the formula you set. Every DCF also runs the other formula as a separate scenario, so you can compare both.
+
+### Main settings (`FinanceConfig`)
+
+| Setting | Default | Effect |
+|---|---|---|
+| `equity_risk_premium` | 5.5% | Premium in the fixed-premium formula |
+| `risk_free_rate_floor` | 4.0% | Lowest risk-free rate the fixed-premium formula uses |
+| `market_return` | 8.0% | Expected market return in the market-return formula |
+| `years` | 5 | Years of cash flow forecast before the terminal value |
+| `max_terminal_value_ratio` | 1.0 (off) | Caps the share of value that can come from the terminal value; the Bear scenario uses 0.85 |
+| `credit_spreads`, `coverage_years` | Damodaran table, 4 years | Cost of debt = risk-free rate + the spread for the credit rating implied by interest cover (operating income ÷ interest, summed over 4 years) |
+| `country_tax_rates` | US 21%, AU 30%, NZ 28%, … | Tax rate for the interest tax shield; zero for loss-makers |
+| `max_cagr_threshold`, `default_terminal_growth`, `default_ev_ebitda_multiple` | 15%, 2.5%, 12× | Used only for companies whose sector and industry aren't in `industry_configs` |
+
+### Sector and industry settings
+
+`industry_configs` sets three values per sector or industry: a growth cap (`max_cagr`), `terminal_growth`, and an exit `ev_ebitda_multiple`. The analyzer looks up the company's industry first, then its sector, then falls back to the defaults above. Two adjustments follow:
+
+- **Quality grade:** the growth cap and exit multiple are multiplied by 1.1 for grade A, 1.0 for B, 0.9 for C and 0.8 for D.
+- **Limits:** the growth cap stays between 2% and 30%, and terminal growth between 1% and 4%.
+
+For the exit multiple, the analyzer uses the company's own reported EV/EBITDA when it's between 0× and 25×; otherwise it uses the sector multiple.
+
+> **Known issue:** `company_type_adjustments` (growth multipliers per company type, the 20% turnaround discount) are defined but not applied. The analyzer passes the company type as text, and the table is keyed by enum, so the lookup never matches. Every company type currently gets the same sector settings.
+
+### Risk-free rate
+
+Companies are discounted at the 10-year government bond yield of the currency they report in.
+- **USD and others:** the live US 10-year Treasury yield (`^TNX` on Yahoo).
+- **NZD and AUD:** Yahoo has no quote, so the yields are set by hand in `risk_free_rates.py`. Update them from RBNZ table B2 and RBA table F2 after each central bank rate decision, and set `as_of` to the date of the figure. The dashboard shows the source and date next to the DCF, so a stale rate is easy to spot.
+
+### Residual income model (banks, insurers, lenders)
+
+A Financial Services company uses this model when any of these is true:
+- its industry is in `residual_income_industries`
+- its ticker is in `residual_income_symbols`
+- it reports no EBITDA
+
+The rest of the sector (card networks, asset managers, exchanges) uses the normal DCF.
+
+| Setting | Default | Effect |
+|---|---|---|
+| `excess_return_persistence` | 0.5 | Share of today's return above the cost of equity that lasts into the long run (Bull uses 1.0, Bear 0) |
+| `residual_income_years` | 5 | Years over which ROE fades to its long-run level |
+| `residual_income_history_years` | 4 | Years of history averaged for ROE and payout (dividends + buybacks) |
+| `roe_adjustment` | 0 | Shifts the starting ROE (Bear uses −2 points) |
+
+### Scenarios
+
+The dashboard and API run these alongside the Base Case. Batch runs compute the Base Case only.
+
+| Scenario | DCF | Residual income |
+|---|---|---|
+| Bull | Growth cap raised to 75% | All of today's excess return lasts |
+| Bear | Half the growth cap, terminal growth −1 point, terminal value cap 85% | ROE −2 points, fading to the cost of equity; terminal growth −1 point |
+| Rate Shock | Risk-free rate +1 point | Same |
+| Other formula | Base Case under the other cost-of-equity formula | Same |
+| Forward Guidance | Analyst next-year growth instead of historical growth | Not run |
+
+**Custom scenario:** the DCF panel on Live Analysis has a form for one-off overrides. The API equivalent is `POST /analyze/{ticker}/dcf-scenario` with any of these fields: `max_cagr_threshold`, `default_terminal_growth`, `max_terminal_value_ratio`, `default_ev_ebitda_multiple`, `risk_free_rate_override`, `cost_of_equity_method`, `equity_risk_premium` and `market_return`. Rates are fractions (`0.05` = 5%). Fields left out keep the ticker's Base Case values.
+
+```bash
+curl -X POST http://localhost:8000/analyze/AAPL/dcf-scenario \
+  -H "Content-Type: application/json" \
+  -d '{"default_terminal_growth": 0.02, "risk_free_rate_override": 0.045}'
+```
+
+### Checking a valuation
+
+Open **Base Case Workings** under the DCF panel. It sets out the Base Case one step at a time, each result following from the numbers above it:
+- **Free cash flow DCF:** discount rate, cash flow forecast, terminal value, value per share.
+- **Residual income model:** cost of equity, ROE and payout, residual income forecast, terminal value, value per share.
+
+You can recompute any line by hand to check it.
+
 ## 🔧 Technology Stack
 
 - **Backend**: Python 3.8+, FastAPI
