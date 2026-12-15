@@ -824,6 +824,13 @@ python migrate_investment_theses.py
    multiples respectively - not the Bull/Bear/Rate-Shock/Forward-Guidance DCF scenarios or
    live peer-blended multiples the dashboard/API path computes for the same ticker. Re-run a
    ticker through the dashboard or `POST /analyze/{ticker}` for the full picture.
+7. **Attention list**: stocks with a known data or model problem the app can't fix for
+   itself are listed by hand in `config/attention_list.py` with the reason (e.g. Berkshire's
+   earnings include unrealised investment gains; dual-currency stocks such as ANZ.NZ, BHP.AX
+   report in one currency and trade in another, and nothing is converted). They're still
+   analysed; the reason comes back as `attention_note` in the API response, shows as a
+   warning on the Live Analysis page and fills the `Attention` column of batch CSVs.
+   Add or remove stocks as problems are found or fixed
 
 ---
 

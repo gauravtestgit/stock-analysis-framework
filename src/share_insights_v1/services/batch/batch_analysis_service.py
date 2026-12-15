@@ -223,7 +223,9 @@ class BatchAnalysisService:
             'Sector': financial_metrics.get('sector', ''),
             'Industry': financial_metrics.get('industry', ''),
             'Quality_Grade': analysis_result.get('quality_score', {}).get('grade', ''),
-            'Error': ''
+            'Error': '',
+            # Why the stock needs a manual check (config/attention_list.py)
+            'Attention': analysis_result.get('attention_note') or ''
         }
     
     def _create_error_row(self, ticker: str, error: str) -> Dict[str, Any]:
@@ -252,7 +254,7 @@ class BatchAnalysisService:
             'Ticker', 'Current_Price', 'DCF_Price', 'Technical_Price', 'Comparable_Price',
             'Startup_Price', 'Analyst_Price', 'Professional_Analyst_Recommendation', 
             'Analyst_Count','Final_Recommendation',
-            'Company_Type', 'Sector', 'Industry', 'Quality_Grade', 'Error'
+            'Company_Type', 'Sector', 'Industry', 'Quality_Grade', 'Error', 'Attention'
         ]
         
         with open(output_path, 'w', newline='', encoding='utf-8') as csvfile:
@@ -264,7 +266,7 @@ class BatchAnalysisService:
         fieldnames = [
             'Ticker', 'Current_Price', 'DCF_Price', 'Technical_Price', 'Comparable_Price',
             'Startup_Price', 'Analyst_Price', 'Professional_Analyst_Recommendation','Analyst_Count', 'Final_Recommendation',
-            'Company_Type', 'Sector', 'Industry', 'Quality_Grade', 'Error'
+            'Company_Type', 'Sector', 'Industry', 'Quality_Grade', 'Error', 'Attention'
         ]
         
         with open(output_path, 'a', newline='', encoding='utf-8') as csvfile:

@@ -34,6 +34,7 @@ class AnalysisResponse(BaseModel):
     analyses: Dict[str, Any]
     financial_metrics: Optional[Dict[str, Any]] = None
     final_recommendation: Optional[Dict[str, Any]] = None
+    attention_note: Optional[str] = None  # why this stock needs a manual check; None if it doesn't
     status: str = "completed"
     batch_analysis_id: Optional[str] = None
 

@@ -264,7 +264,7 @@ class BatchAnalysisService:
         df_header = pd.DataFrame(columns=[
             'Ticker', 'Current_Price', 'DCF_Price', 'Comparable_Price', 'Technical_Price',
             'AI_Insights_Price', 'Analyst_Price', 'Final_Recommendation', 'Analyst_Recommendation',
-            'Company_Type', 'Sector', 'Industry', 'Quality_Score'
+            'Company_Type', 'Sector', 'Industry', 'Quality_Score', 'Attention'
         ])
         df_header.to_csv(filepath, index=False)
         
@@ -306,7 +306,9 @@ class BatchAnalysisService:
             'Company_Type': get_value(result, ['company_type'], 'Unknown'),
             'Sector': get_value(result, ['financial_metrics', 'sector'], 'N/A'),
             'Industry': get_value(result, ['financial_metrics', 'industry'], 'N/A'),
-            'Quality_Score': get_value(result, ['quality_score'], 'D')
+            'Quality_Score': get_value(result, ['quality_score'], 'D'),
+            # Why the stock needs a manual check (config/attention_list.py)
+            'Attention': get_value(result, ['attention_note'], '')
         }
     
     def list_jobs(self) -> List[BatchJobResponse]:

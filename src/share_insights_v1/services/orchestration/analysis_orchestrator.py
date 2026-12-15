@@ -9,6 +9,7 @@ from ...models.analysis_result import AnalysisResult, AnalysisType
 from ..recommendation.recommendation_service import RecommendationService
 from ..comparison.analyst_comparison_service import AnalystComparisonService
 from ...utils.debug_printer import debug_print
+from ...config.attention_list import attention_note
 from datetime import datetime
 
 class AnalysisOrchestrator:
@@ -98,6 +99,9 @@ class AnalysisOrchestrator:
                 'company_type': company_type,
                 'financial_metrics': financial_metrics,
                 'quality_score': quality_result,
+                # Set for stocks on the hand-kept attention list: still
+                # analysed, but the reason says what to check manually
+                'attention_note': attention_note(ticker),
                 'analyses': {}
             }
             
