@@ -24,8 +24,16 @@ class TerminalCalculator:
             'terminal_value_pg': perpetuity_value,
             'terminal_value_ebitda_multiple': multiple_value,
             'average_terminal_value': average_value,
-            'ev_ebitda_multiple_used': self._get_ebitda_multiple_used(ev_to_ebitda)
+            'ev_ebitda_multiple_used': self._get_ebitda_multiple_used(ev_to_ebitda),
+            'terminal_growth_used': self._terminal_growth(wacc),
         }
+
+    def _terminal_growth(self, wacc: float) -> float:
+        """The perpetuity growth rate, held at least 0.5 points below WACC."""
+        growth_rate = self.config.default_terminal_growth
+        if growth_rate >= wacc:
+            growth_rate = min(self.config.default_terminal_growth, wacc - 0.005)
+        return growth_rate
     
     def apply_terminal_caps(self, terminal_value: float, pv_fcf: float) -> Dict:
         """Apply terminal value dominance caps"""
@@ -91,17 +99,15 @@ class TerminalCalculator:
     
     def _perpetuity_growth_method(self, fcf_future: float, wacc: float) -> float:
         """Calculate terminal value using perpetuity growth"""
-        growth_rate = self.config.default_terminal_growth
-        
         # Perpetuity growth model invalid for negative FCF
         if fcf_future <= 0:
             debug_print(f"Warning: Negative FCF ${fcf_future:,.0f} - perpetuity growth model not applicable")
             return 0
-        
-        if growth_rate >= wacc:
-            debug_print(f'Error. Growth rate: {growth_rate} must be less than WACC: {wacc}. Using defaults')
-            growth_rate = min(self.config.default_terminal_growth, wacc - 0.005)
-            debug_print(f"Using adjusted growth rate: {growth_rate:.2%}")
+
+        growth_rate = self._terminal_growth(wacc)
+        if growth_rate != self.config.default_terminal_growth:
+            debug_print(f'Growth rate {self.config.default_terminal_growth} must be less than WACC {wacc}; '
+                        f'using {growth_rate:.2%}')
 
         terminal_value_pg = fcf_future * (1 + growth_rate) / (wacc - growth_rate)
         debug_print(f"Terminal Value Perpetuity Growth: ${terminal_value_pg:,.0f}")

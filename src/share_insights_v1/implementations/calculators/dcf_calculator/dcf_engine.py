@@ -230,5 +230,25 @@ class DCFEngine:
             'ticker_symbol': ticker_symbol,
             'last_close_price': inputs.previous_close,
             'confidence': confidence,
-            'terminal_ratio': terminal_caps['original_ratio']
+            'terminal_ratio': terminal_caps['original_ratio'],
+            # Inputs to each step, so the workings can be checked by hand
+            'equity_weight': wacc_data['equity_weight'],
+            'base_fcf': self._latest_value(inputs.fcf_row),
+            'base_ebitda': self._latest_value(inputs.ebitda_row),
+            'projection_years': self.config.years,
+            'terminal_growth': terminal_data.get('terminal_growth_used'),
+            'max_terminal_value_ratio': self.config.max_terminal_value_ratio,
+            'total_debt': equity_data['total_debt'],
+            'total_cash': equity_data['total_cash'],
+            'shares_outstanding': equity_data['shares_outstanding'],
+            'original_share_price': equity_data['original_share_price'],
+            'risk_discount': equity_data['risk_discount'],
         }
+
+    @staticmethod
+    def _latest_value(row):
+        """Most recent reported value as a float, or None."""
+        if row is None or len(row) == 0:
+            return None
+        value = row.iloc[0]
+        return None if value != value else float(value)  # NaN -> None

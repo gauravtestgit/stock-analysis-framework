@@ -165,6 +165,10 @@ def value_equity(inputs: DCFInputs, config: FinanceConfig) -> Dict:
         **equity,
         'book_value': book_value,
         'book_value_per_share': book_value / shares,
+        'shares_outstanding': shares,
+        # Book equity at the start of the year after the forecast, which the
+        # terminal value is built on
+        'terminal_book_value': book,
         'implied_price_to_book': equity_value / book_value,
         'roe_recent': roe,
         'roe_years': roe_years,

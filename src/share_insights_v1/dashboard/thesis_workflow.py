@@ -16,6 +16,7 @@ from dotenv import load_dotenv
 from src.share_insights_v1.implementations.llm_providers.llm_manager import LLMManager
 from src.share_insights_v1.utils.prompt_loader import ThesisPromptLoader
 from src.share_insights_v1.dashboard.components.market_data import get_data_provider
+from src.share_insights_v1.dashboard.dcf_workings import build_workings, settings_line, to_markdown
 from src.share_insights_v1.config.config import (
     FinanceConfig, COST_OF_EQUITY_ERP, COST_OF_EQUITY_MARKET_RETURN, COST_OF_EQUITY_ENV_VAR,
 )
@@ -281,7 +282,7 @@ def _format_cost_of_equity(dc):
 def display_dcf_details(data, ticker=None):
     """Display DCF analysis details: a scenario comparison table (Base Case plus the
     automatic Bull/Bear/Rate-Shock scenarios, and a Custom scenario if the user has
-    run one), the raw Base Case details, and a form to run a custom scenario."""
+    run one), the Base Case worked step by step, and a form to run a custom scenario."""
     scenarios = dict(data.get('scenarios', {}))
 
     if ticker:
@@ -367,33 +368,30 @@ def display_dcf_details(data, ticker=None):
             st.caption("⚠️ Thin analyst coverage on at least one estimate - the Forward Guidance "
                       "scenario falls back to historical CAGR for that metric rather than using it.")
 
-    dcf_calcs = data.get('dcf_calculations', {})
-    params = data.get('parameters_used', {})
-
-    with st.expander("Base Case Details"):
-        if dcf_calcs or params:
-            dcf_html = ""
-
-            if params:
-                dcf_html += '<div style="margin-bottom: 20px; padding: 15px; border-left: 3px solid #28a745; background: #f8f9fa;">'
-                dcf_html += '<h6 style="margin: 0 0 8px 0; color: #28a745;">Parameters Used</h6>'
-                for key, value in params.items():
-                    dcf_html += f'<p style="margin: 3px 0; font-size: 0.9em; color: #000;">• <strong>{key}:</strong> {value}</p>'
-                dcf_html += '</div>'
-
-            if dcf_calcs:
-                dcf_html += '<div style="margin-bottom: 20px; padding: 15px; border-left: 3px solid #007acc; background: #f8f9fa;">'
-                dcf_html += '<h6 style="margin: 0 0 8px 0; color: #007acc;">DCF Calculations</h6>'
-                for key, value in dcf_calcs.items():
-                    dcf_html += f'<p style="margin: 3px 0; font-size: 0.9em; color: #000;">• <strong>{key}:</strong> {value}</p>'
-                dcf_html += '</div>'
-
-            st.markdown(f'<div style="max-height: 500px; overflow-y: auto; padding: 10px; border: 1px solid #ddd; border-radius: 5px; background: #fff;">{dcf_html}</div>', unsafe_allow_html=True)
-        else:
-            st.info("No DCF calculation details available")
+    with st.expander("Base Case Workings"):
+        render_dcf_workings(data)
 
     if ticker:
         display_dcf_custom_scenario_form(ticker)
+
+def render_dcf_workings(data):
+    """The Base Case worked step by step, each result following from the
+    numbers above it, so it can be checked by hand."""
+    sections = build_workings(data)
+    if not sections:
+        st.info("No DCF calculation details available")
+        return
+    st.caption(settings_line(data))
+    for section in sections:
+        st.markdown(f"**{section.title}**")
+        if section.rows:
+            st.markdown(to_markdown([list(r) for r in section.rows], ['Step', 'Calculation', 'Result'],
+                                    right_aligned=(2,)))
+        if section.table:
+            cols = section.table['columns']
+            st.markdown(to_markdown(section.table['rows'], cols, right_aligned=tuple(range(1, len(cols)))))
+        if section.note:
+            st.caption(section.note.replace('$', '\\$'))
 
 def display_dcf_custom_scenario_form(ticker):
     """Let the user tweak DCF assumptions and run a one-off scenario against just
