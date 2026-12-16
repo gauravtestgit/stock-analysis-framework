@@ -1,0 +1,116 @@
+# Project notes
+
+Decisions, intended behaviours and parked work that the code and git history
+don't explain on their own. Keep entries short, give dates as absolute dates,
+and delete an entry once it stops being true.
+
+## Known behaviours (not bugs)
+
+### Batch and interactive runs give different Comparable numbers
+
+The same ticker on the same day can show different **Comparable** values in
+the UI (Live Analysis, through `api/service.py`) and in batch runs
+(`test_batch_analysis` → `batch_analysis_service_quant.py`). This is
+deliberate.
+
+- Batch registers `ComparableAnalyzer(use_peer_comparison=False)` and
+  `DCFAnalyzer(run_preset_scenarios=False)`. That cut ~2000-stock ASX runs
+  from 6–12 h to ~2.3 h.
+- Comparable: batch uses only the static sector multiples from config.
+  Interactive blends `(config + peer average) / 2` for each multiple, and
+  fills `peer_averages`, `relative_position` and `peer_insights`.
+- DCF: the Base Case is the same either way. Batch just skips the four
+  extra scenarios (Bull, Bear, Rate Shock, Forward Guidance).
+- Effect: the Historical Analysis "Bullish Convergence" table treats every
+  method's target as equally reliable, so a stock can cross or miss the 20%
+  threshold because of which pipeline made its Comparable value. The owner
+  chose to leave the table as it is, with no flag or footnote.
+
+### Single-stock analysis takes about 50 seconds
+
+A single stock and a 4-stock watchlist both take about 50 s. That time is a
+floor set by LLM calls that run one after another, not by thread-pool
+limits.
+
+- The analyzers run in parallel, so the slowest one sets the pace:
+  `business_model_analyzer` makes 5 LLM calls in sequence,
+  `ai_insights_analyzer` 4, and `news_sentiment_analyzer` 2 plus scraping.
+- `industry_analysis_analyzer` then runs after them (it needs their results)
+  and adds 6 more calls in sequence.
+- The fix is to run each analyzer's own LLM calls in parallel. The owner
+  deferred this on 2026-08-18 because it needs focused testing. Don't start
+  it unprompted.
+- Untested: above 4 stocks at once, the LLM call volume may hit provider
+  rate limits.
+
+### Live Analysis is the analysis page
+
+The old Thesis Generation Full page was deleted on 2026-12-13.
+`dashboard/pages/live_analysis.py` is the single-stock and watchlist page.
+The shared functions it uses (analyze_single_stock, analyze_watchlist_batch,
+the display_*_details renderers, generate_investment_thesis) live in
+`dashboard/thesis_workflow.py`. Older docs and changelog entries may still
+mention the old page.
+
+Historical Analysis → Individual reuses `render_stock_detail(..., live=False)`
+from live_analysis to show stored runs. Stored runs keep every analyzer's
+raw output but not the company metrics. Price, sector and name are fetched
+fresh, which the page states.
+
+## Parked work (wait for the owner's go-ahead)
+
+### DCF growth path (parked 2026-12-16)
+
+Tested on 16 live stocks after the company-type fix (#115):
+- Flat 5-year growth (current) sits between the two alternatives. Kept.
+- Fading to terminal growth within 5 years: growth stocks fall 20–37% (MSFT
+  Hold → Strong Sell). Too harsh.
+- Holding 5 years, then fading over 5 more: growth stocks mostly rise (UBER
+  +37%, F +81% to Strong Buy). Only sensible together with lower growth caps
+  and no turnaround ×1.5.
+
+Proposed, not built:
+- Give every company type the same terminal growth (drop
+  `terminal_growth_adjustment`; moves values 2–4%).
+- Replace the stacked turnaround adjustments with one: the ×1.5 cap,
+  multiples ×0.8, the 20% discount, the 30% cut in `cagr_calculations` and
+  the engine risk discount.
+
+Found, not fixed:
+- `calculate_average_growth_rate` caps each year's growth at `default` (5%).
+- `GrowthCalculator._handle_cyclical_growth` and `_apply_growth_constraints`
+  are never called.
+
+Leaving these as they are costs little: growth stocks come out about 1–4%
+high and cyclicals 3–6% low, with no recommendation changes in the test.
+Don't change the growth path without recalibrating the caps.
+
+Suggested as the next DCF task instead: currency conversion for stocks that
+report in a different currency from their listing (BHP, RIO, XRO, ANZ.NZ).
+Not started.
+
+### Merge business_model_analyzer's LLM calls (requested 2026-11-02)
+
+`business_model_analyzer.py` makes 5 LLM calls in sequence that resend
+similar context. They were split when the completion limit was about 2048
+tokens. All providers now allow 8000 (`MAX_COMPLETION_TOKENS` in
+`interfaces/llm_provider.py`). Before merging the calls, measure the combined
+completion tokens against 8000. Reasoning tokens on open-ended fields are
+large and hard to predict (915 of 2048 on one Porter's Five Forces call).
+
+### RSI target price range
+
+Merged. The calculator on the Technical tab solves for a constant daily
+return that takes Wilder's RSI(14) into the target band. Because every day
+moves the same way, the band narrows as the day count grows (price $150,
+RSI ≈ 50, target 30–70: ±$17 at 1 day, ±$0.3 at 80 days). This is a known
+limit of the model.
+
+Two follow-ups are scoped but not built:
+1. **Bootstrap** (~2 h): resample the stock's own daily returns, simulate
+   thousands of N-day paths, and report the 10th–90th percentile prices of
+   the paths that end inside the target RSI band. Weakness: it ignores
+   momentum in real returns.
+2. **Backtest view** (~2.5 h): for each date over the past ~2 years, predict
+   a band with the current model and compare it with the real price N days
+   later. Report the hit rate. Build it as a separate panel.
