@@ -372,7 +372,7 @@ def display_dcf_details(data, ticker=None):
         render_dcf_workings(data)
 
     if ticker:
-        display_dcf_custom_scenario_form(ticker)
+        display_dcf_custom_scenario_form(ticker, data.get('dcf_calculations', {}))
 
 def render_dcf_workings(data):
     """The Base Case worked step by step, each result following from the
@@ -393,20 +393,33 @@ def render_dcf_workings(data):
         if section.note:
             st.caption(section.note.replace('$', '\\$'))
 
-def display_dcf_custom_scenario_form(ticker):
+def custom_risk_free_override(entered_pct, base_rate):
+    """The risk_free_rate_override to send for the rate entered in the form
+    (in %), or None when it still equals the Base Case rate - leaving the
+    field untouched keeps the Base Case behaviour, including the floor."""
+    if base_rate is not None and abs(entered_pct - base_rate * 100) < 0.005:
+        return None
+    return entered_pct / 100
+
+
+def display_dcf_custom_scenario_form(ticker, base_dc=None):
     """Let the user tweak DCF assumptions and run a one-off scenario against just
     the DCF analyzer (fast - no other analyzers, no LLM calls, no DB writes).
 
-    The cost-of-equity formula choice and the Override Risk-Free Rate checkbox,
-    with their inputs, live outside the form so changing them stays live (the
-    formula choice swaps which input shows; the checkbox enables/disables the
-    rate field) - nothing inside a form reruns until submit. The other four
-    inputs stay inside the form so adjusting them doesn't trigger a rerun on
-    every keystroke/spinner click.
+    The cost-of-equity formula choice and its input live outside the form so
+    changing the formula swaps which input shows straight away - nothing
+    inside a form reruns until submit. Everything else, the risk-free rate
+    included, stays inside the form so adjusting it doesn't trigger a rerun
+    on every keystroke/spinner click. The risk-free rate is always editable
+    and starts at the rate the Base Case used (base_dc is its
+    dcf_calculations); a changed rate is used as entered.
     """
     st.markdown("### 🛠️ Custom Scenario")
 
     defaults = FinanceConfig()
+    base_dc = base_dc or {}
+    base_rf = base_dc.get('risk_free_rate')
+    rf_source = base_dc.get('risk_free_rate_source')
     method_labels = {
         COST_OF_EQUITY_ERP: "Fixed equity risk premium",
         COST_OF_EQUITY_MARKET_RETURN: "Expected market return",
@@ -440,19 +453,21 @@ def display_dcf_custom_scenario_form(ticker):
                 key=f"dcf_custom_erp_{ticker}"
             )
 
-    rf_col1, rf_col2 = st.columns(2)
-    with rf_col1:
-        use_rf_override = st.checkbox(
-            "Override Risk-Free Rate", key=f"dcf_custom_rf_toggle_{ticker}",
-            help="An overridden rate is used as entered, without the floor."
-        )
-    with rf_col2:
-        custom_rf = st.number_input(
-            "Risk-Free Rate (%)", min_value=0.0, max_value=15.0, value=4.5, step=0.1,
-            key=f"dcf_custom_rf_{ticker}", disabled=not use_rf_override
-        )
+    if base_rf is not None:
+        rf_help = (f"Starts at the Base Case rate ({base_rf:.2%}"
+                   + (f", {rf_source}" if rf_source else "") + "). "
+                   "A changed rate is used as entered, without the "
+                   f"{defaults.risk_free_rate_floor:.1%} floor.")
+    else:
+        rf_help = ("A changed rate is used as entered, without the "
+                   f"{defaults.risk_free_rate_floor:.1%} floor.")
+    rf_start = round((base_rf if base_rf is not None else defaults.risk_free_rate) * 100, 2)
 
     with st.form(key=f"dcf_custom_form_{ticker}"):
+        custom_rf = st.number_input(
+            "Risk-Free Rate (%)", min_value=0.0, max_value=15.0, value=rf_start,
+            step=0.05, format="%.2f", key=f"dcf_custom_rf_{ticker}", help=rf_help
+        )
         col1, col2 = st.columns(2)
         with col1:
             custom_max_cagr = st.number_input(
@@ -483,7 +498,7 @@ def display_dcf_custom_scenario_form(ticker):
             "default_terminal_growth": custom_terminal_growth / 100,
             "max_terminal_value_ratio": (custom_terminal_ratio / 100) if custom_terminal_ratio < 100 else None,
             "default_ev_ebitda_multiple": custom_ev_ebitda,
-            "risk_free_rate_override": (custom_rf / 100) if use_rf_override else None,
+            "risk_free_rate_override": custom_risk_free_override(custom_rf, base_rf),
             "cost_of_equity_method": coe_method,
         }
         if coe_method == COST_OF_EQUITY_MARKET_RETURN:
