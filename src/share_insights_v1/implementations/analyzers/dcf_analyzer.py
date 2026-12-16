@@ -210,8 +210,8 @@ class DCFAnalyzer(IAnalyzer):
             upside_downside = 0
 
         # Apply valuation discount if applicable
-        valuation_discount = self.config.company_type_adjustments.get(
-            company_type, {}
+        valuation_discount = self.config.type_adjustments_for(
+            company_type
         ).get('valuation_discount', 0.0)
 
         if valuation_discount > 0:
@@ -242,7 +242,7 @@ class DCFAnalyzer(IAnalyzer):
             'current_price': current_price,
             'upside_downside_pct': upside_downside,
             'total_equity_value': equity_value,
-            'confidence': 'High' if company_type == CompanyType.MATURE_PROFITABLE else 'Medium',
+            'confidence': 'High' if getattr(company_type, 'value', company_type) == CompanyType.MATURE_PROFITABLE.value else 'Medium',
             'valuation': 'Undervalued' if upside_downside > 20 else 'Overvalued' if upside_downside < -20 else 'Fair Value',
             'recommendation': recommendation,
             'dcf_calculations': dcf_calcuations,

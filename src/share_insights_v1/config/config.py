@@ -318,7 +318,11 @@ class FinanceConfig:
             'terminal_growth_adjustment': 0.0,
             'risk_premium': 0.025,
             'valuation_discount': 0.20,
-            'multiple_discount': 0.3  # 70% discount on all multiples
+            # 20% off all multiples, the same size as valuation_discount above,
+            # so each valuation method carries one turnaround penalty. Was 0.3
+            # (70% off) while the lookup bug kept it from ever applying - live
+            # runs showed that flipping Buy-rated turnarounds to Strong Sell
+            'multiple_discount': 0.8
         },
         CompanyType.STARTUP_LOSS_MAKING: {
             'revenue_multiple_base': 2.0,  # More conservative base
@@ -409,11 +413,23 @@ class FinanceConfig:
                 setattr(new_config, key, value)
         return new_config
 
+    def type_adjustments_for(self, company_type) -> Dict[str, float]:
+        """The company_type_adjustments entry for a company type given as a
+        string ('growth_profitable'), this module's CompanyType or the one in
+        models.company. The orchestrator passes the string, and a plain dict
+        lookup never matches an enum key, so every lookup goes through here.
+        Unknown types (including ETF) get no adjustments."""
+        value = getattr(company_type, 'value', company_type)
+        try:
+            return self.company_type_adjustments.get(CompanyType(value), {})
+        except ValueError:
+            return {}
+
     def get_adjusted_parameters(self, sector: str, industry: str,
-                              company_type: CompanyType, quality_grade: str) -> Dict[str, float]:
+                              company_type, quality_grade: str) -> Dict[str, float]:
         """Get fully adjusted parameters for a specific company"""
         industry_config = self.get_industry_config(sector, industry)
-        type_adjustments = self.company_type_adjustments.get(company_type, {})
+        type_adjustments = self.type_adjustments_for(company_type)
         
         # Base parameters from industry
         params = {

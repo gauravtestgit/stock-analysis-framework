@@ -156,8 +156,8 @@ class StartupAnalyzer(IAnalyzer):
                 risk_score += 10
             
             # Get startup-specific parameters from config
-            startup_params = self.config.company_type_adjustments.get(
-                CompanyType.STARTUP_LOSS_MAKING, {}
+            startup_params = self.config.type_adjustments_for(
+                CompanyType.STARTUP_LOSS_MAKING
             )
             base_multiple = startup_params.get('revenue_multiple_base', 2.0)
             growth_premium = startup_params.get('growth_multiple_premium', 1.5)

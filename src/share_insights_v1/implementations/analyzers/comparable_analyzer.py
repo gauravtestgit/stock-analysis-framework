@@ -111,7 +111,8 @@ class ComparableAnalyzer(IAnalyzer):
             avg_fair_value = sum(valid_values) / len(valid_values) if valid_values else 0
 
             # Reality check for distressed companies
-            if company_type == CompanyType.TURNAROUND and quality_grade in ['D', 'F']:
+            # company_type arrives as a string from the orchestrator
+            if getattr(company_type, 'value', company_type) == CompanyType.TURNAROUND.value and quality_grade in ['D', 'F']:
                 # Cap fair value at 3x current price for severely distressed companies
                 max_reasonable_value = current_price * 3
                 if avg_fair_value > max_reasonable_value:
