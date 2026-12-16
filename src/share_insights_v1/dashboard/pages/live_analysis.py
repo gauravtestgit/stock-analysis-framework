@@ -264,9 +264,11 @@ def _render_technical_details(data: dict, ticker: str, fm: dict):
         ("52w High", f"${(data.get('high_52w', 0) or 0):.2f}"),
         ("52w Low", f"${(data.get('low_52w', 0) or 0):.2f}"),
         ("Volatility (Ann)", f"{(data.get('volatility_annual', 0) or 0) * 100:.1f}%"),
-        ("Float Shares", f"{float_shares / 1e6:.0f}M"),
-        ("Float %", f"{float_pct:.1f}%"),
-        ("Shares Outstanding", f"{shares_outstanding / 1e6:.0f}M"),
+        # N/A rather than 0M when the metric is missing, e.g. a stored past
+        # run (company metrics weren't saved with it)
+        ("Float Shares", f"{float_shares / 1e6:.0f}M" if float_shares else "N/A"),
+        ("Float %", f"{float_pct:.1f}%" if float_shares and shares_outstanding else "N/A"),
+        ("Shares Outstanding", f"{shares_outstanding / 1e6:.0f}M" if shares_outstanding else "N/A"),
     ], cols=3)
 
     short_pct = data.get('short_percent_of_float')
@@ -1086,7 +1088,7 @@ def _analyzer_expander_label(analyses, key):
     return f"{label}  —  {emoji} {rec} · {target_str} · {conf}"
 
 
-def _render_analyzer_tab(ticker, analyses, key, fm, show_header=True):
+def _render_analyzer_tab(ticker, analyses, key, fm, show_header=True, live=True):
     """Consistent Recommendation-pill/Target/Confidence header for every
     analyzer tab (previously only the JSON-fallback and locally-rewritten
     tabs got this; dcf/analyst_consensus/business_model/industry_analysis/
@@ -1094,7 +1096,10 @@ def _render_analyzer_tab(ticker, analyses, key, fm, show_header=True):
     st.metric-based header, which looked different) - then dispatches to
     either a local renderer or the shared inner body-content function.
     show_header=False when the same Recommendation/Target/Confidence is
-    already shown in the caller's expander title, to avoid repeating it."""
+    already shown in the caller's expander title, to avoid repeating it.
+    live=False (a stored past run) gives the renderers no ticker, which
+    hides the parts that fetch or compute today's data: the DCF
+    custom-scenario form and the technical price chart."""
     analysis_data = analyses.get(key)
     if not analysis_data or 'error' in analysis_data:
         st.info(f"{ANALYZER_LABELS[key]} was not run for this stock" if not analysis_data
@@ -1110,7 +1115,7 @@ def _render_analyzer_tab(ticker, analyses, key, fm, show_header=True):
         ], cols=3)
 
     if key in _LOCAL_DETAIL_RENDERERS:
-        _LOCAL_DETAIL_RENDERERS[key](analysis_data, ticker, fm)
+        _LOCAL_DETAIL_RENDERERS[key](analysis_data, ticker if live else None, fm)
     else:
         section_label("Details")
         _render_readable_dict(analysis_data)
@@ -1711,8 +1716,30 @@ def render_summary_table(successful_results):
         _render_stock_detail_dialog(open_ticker, successful_results)
 
 
-def render_stock_detail(ticker, data):
-    """Header metrics + 5 grouped category tabs (replaces the old 13 flat tabs)."""
+def _render_overview_stored_run(data, analyses):
+    """Overview for a stored past run (Historical Analysis). Company metrics,
+    charts and the business summary weren't saved with past runs, so this
+    shows what was: company type and the per-analyzer summary."""
+    fm = data.get('financial_metrics') or {}
+    grade = data.get('quality_grade')
+    st.markdown(
+        f"**Company Type:** {data.get('company_type') or 'N/A'}  ·  "
+        f"**Sector:** {fm.get('sector') or 'N/A'}  ·  **Industry:** {fm.get('industry') or 'N/A'}"
+        + (f"  ·  **Quality Grade (today):** {grade}" if grade else "")
+    )
+    st.caption("Company metrics and charts weren't saved with past runs. "
+               "Run the stock in Live Analysis to see today's figures.")
+    section_label("Analysis Summary")
+    _render_methods_table(analyses)
+
+
+def render_stock_detail(ticker, data, live=True):
+    """Header metrics + 5 grouped category tabs (replaces the old 13 flat tabs).
+
+    live=False renders a stored past run (Historical Analysis): the Overview
+    shows only what was saved, the Thesis tab is left out, and the analyzer
+    tabs hide the parts that fetch or compute today's data (see
+    _render_analyzer_tab)."""
     fm = data.get('financial_metrics') or {}
     rec = data.get('final_recommendation') or {}
     analyses = data.get('analyses') or {}
@@ -1746,11 +1773,15 @@ def render_stock_detail(ticker, data):
     if data.get('attention_note'):
         st.warning(f"**Check manually before relying on this.** {data['attention_note']}")
 
-    tabs = st.tabs(list(TAB_GROUPS.keys()))
-    for tab, group_name in zip(tabs, TAB_GROUPS.keys()):
+    group_names = [g for g in TAB_GROUPS if live or g != "Thesis"]
+    tabs = st.tabs(group_names)
+    for tab, group_name in zip(tabs, group_names):
         with tab:
             if group_name == "Overview":
-                _render_overview_compact(ticker, data, analyses)
+                if live:
+                    _render_overview_compact(ticker, data, analyses)
+                else:
+                    _render_overview_stored_run(data, analyses)
                 continue
 
             if group_name == "Thesis":
@@ -1761,11 +1792,11 @@ def render_stock_detail(ticker, data):
             if not present:
                 st.caption("No analyzers from this group were run.")
             elif len(present) == 1:
-                _render_analyzer_tab(ticker, analyses, present[0], fm)
+                _render_analyzer_tab(ticker, analyses, present[0], fm, live=live)
             else:
                 for k in present:
                     with st.container(key=f"la_expander_{k}"), st.expander(_analyzer_expander_label(analyses, k)):
-                        _render_analyzer_tab(ticker, analyses, k, fm, show_header=False)
+                        _render_analyzer_tab(ticker, analyses, k, fm, show_header=False, live=live)
 
 
 def render_generate_thesis_section(ticker, data):

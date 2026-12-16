@@ -25,12 +25,12 @@ def _fetch_live_classification(ticker: str) -> tuple:
 
         metrics = YahooFinanceProvider().get_financial_metrics(ticker)
         if 'error' in metrics:
-            return '', '', ''
+            return '', '', '', ''
 
         grade = QualityScoreCalculator().calculate(metrics).get('grade', '')
-        return metrics.get('sector', ''), metrics.get('industry', ''), grade
+        return metrics.get('sector', ''), metrics.get('industry', ''), grade, metrics.get('long_name', '') or ''
     except Exception:
-        return '', '', ''
+        return '', '', '', ''
 
 class HistoricalAnalysisService:
     """Service for retrieving historical analysis data"""
@@ -106,7 +106,7 @@ class HistoricalAnalysisService:
             final_raw = (final_row.raw_data or {}) if final_row else {}
             current_price = next((row.current_price for row in rows if row.current_price), 0)
 
-            sector, industry, quality_grade = _fetch_live_classification(ticker)
+            sector, industry, quality_grade, _ = _fetch_live_classification(ticker)
 
             return {
                 'date': rows[0].analysis_date,
@@ -124,6 +124,59 @@ class HistoricalAnalysisService:
                 'Sector': sector,
                 'Industry': industry,
                 'Quality_Grade': quality_grade,
+            }
+        finally:
+            db.close()
+
+    def get_analysis_run(self, ticker: str, batch_analysis_id: str) -> Optional[Dict[str, Any]]:
+        """One stored analysis run rebuilt in the shape the live /analyze
+        response has, so the Live Analysis stock-detail view can render it.
+
+        Each analyzer's full result was saved as its row's raw_data, so
+        'analyses' is complete. financial_metrics never was: it carries only
+        the run's current_price plus today's sector, industry and company
+        name (see _fetch_live_classification), flagged by
+        'financial_metrics_partial'. quality_grade is today's grade too."""
+        db = SessionLocal()
+        try:
+            rows = db.query(AnalysisHistory)\
+                     .filter(AnalysisHistory.ticker == ticker,
+                             AnalysisHistory.batch_analysis_id == batch_analysis_id)\
+                     .all()
+            if not rows:
+                return None
+
+            analyses, final_row = {}, None
+            for row in rows:
+                if row.analysis_type == 'final_recommendation':
+                    final_row = row
+                else:
+                    analyses[row.analysis_type] = row.raw_data or {}
+
+            final_raw = (final_row.raw_data or {}) if final_row else {}
+            final_rec = final_raw.get('final_recommendation') or (
+                {'recommendation': final_row.recommendation, 'target_price': final_row.target_price,
+                 'confidence': final_row.confidence} if final_row else {})
+            current_price = next((row.current_price for row in rows if row.current_price), 0)
+            sector, industry, quality_grade, long_name = _fetch_live_classification(ticker)
+
+            from ...config.attention_list import attention_note
+            return {
+                'ticker': ticker,
+                'analysis_date': min(row.analysis_date for row in rows),
+                'batch_analysis_id': str(batch_analysis_id),
+                'company_type': final_raw.get('company_type', ''),
+                'final_recommendation': final_rec,
+                'analyses': analyses,
+                'financial_metrics': {
+                    'current_price': current_price,
+                    'sector': sector,
+                    'industry': industry,
+                    'long_name': long_name,
+                },
+                'financial_metrics_partial': True,
+                'quality_grade': quality_grade,
+                'attention_note': attention_note(ticker),
             }
         finally:
             db.close()

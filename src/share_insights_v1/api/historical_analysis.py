@@ -44,6 +44,23 @@ async def get_analysis_snapshot(ticker: str, batch_analysis_id: str) -> Dict[str
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+@router.get("/history/{ticker}/run/{batch_analysis_id}")
+async def get_analysis_run(ticker: str, batch_analysis_id: str) -> Dict[str, Any]:
+    """One stored analysis run in the same shape as the live /analyze
+    response (analyses, final_recommendation, company_type), for rendering
+    with the Live Analysis stock-detail view. financial_metrics is partial:
+    company metrics weren't saved with past runs."""
+    try:
+        service = HistoricalAnalysisService()
+        result = service.get_analysis_run(ticker.upper(), batch_analysis_id)
+        if result is None:
+            raise HTTPException(status_code=404, detail="Analysis run not found")
+        return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
 @router.get("/history/{ticker}/timeline")
 async def get_recommendation_timeline(ticker: str) -> List[Dict[str, Any]]:
     """Get recommendation timeline for a stock"""

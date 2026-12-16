@@ -5,6 +5,8 @@ import plotly.graph_objects as go
 import plotly.express as px
 from datetime import datetime
 from src.share_insights_v1.dashboard.components.market_data import get_data_provider
+from src.share_insights_v1.dashboard.components.theme import inject_theme_css
+from src.share_insights_v1.dashboard.pages.live_analysis import render_stock_detail
 
 def show_historical_analysis():
     """Show historical analysis page"""
@@ -19,10 +21,15 @@ def show_historical_analysis():
         st.info("Enter a stock ticker to view historical analysis")
         return
     
-    # Snapshot table (last 5 analysis dates) - its own fragment (see
-    # show_analysis_snapshot_table) so switching dates doesn't rerun this whole page
-    # and re-trigger the timeline/method/thesis fetches and chart below.
-    show_analysis_snapshot_table(ticker)
+    # Live Analysis styling (kv-tables, recommendation pills, tabs) for the
+    # stored-run detail below
+    inject_theme_css()
+
+    # Stored run for one of the last 5 analysis dates, in the Live Analysis
+    # layout - its own fragment (see show_analysis_run) so switching dates
+    # doesn't rerun this whole page and re-trigger the timeline/method/thesis
+    # fetches and chart below.
+    show_analysis_run(ticker)
 
     # Load historical data
     try:
@@ -53,24 +60,27 @@ def get_analysis_snapshot_dates(ticker: str, limit: int = 5):
     except:
         return []
 
-def get_analysis_snapshot(ticker: str, batch_analysis_id: str):
-    """One analysis run pivoted into a single CSV-output-style row."""
+def get_analysis_run(ticker: str, batch_analysis_id: str):
+    """One stored analysis run in the live /analyze response shape."""
     try:
-        response = requests.get(f"http://localhost:8000/api/history/{ticker}/snapshot/{batch_analysis_id}")
+        response = requests.get(f"http://localhost:8000/api/history/{ticker}/run/{batch_analysis_id}")
         if response.status_code == 200:
             return response.json()
         return None
-    except:
+    except Exception:
         return None
 
 @st.fragment
-def show_analysis_snapshot_table(ticker: str):
-    """Last 5 analysis dates for `ticker`, with the selected date's full analysis
-    shown as a single-row table matching the batch output CSV's column set. Wrapped in
-    @st.fragment so picking a different date only reruns this function - not the whole
-    page (which would otherwise redo the timeline/method/thesis API calls and the
-    price chart fetch below every time someone just wants to look at an older
-    date)."""
+def show_analysis_run(ticker: str):
+    """Last 5 analysis dates for `ticker`, with the selected date's stored
+    run rendered by Live Analysis's own stock-detail view (header, then the
+    Overview / Valuation / Market Signals / Qualitative / News tabs), in its
+    stored-run mode: no Thesis tab, a reduced Overview (company metrics
+    weren't saved with past runs) and none of the parts that fetch today's
+    data. Wrapped in @st.fragment so picking a different date only reruns
+    this function - not the whole page (which would otherwise redo the
+    timeline/method/thesis API calls and the price chart fetch below every
+    time someone just wants to look at an older date)."""
     st.subheader("🗂️ Analysis Snapshot")
 
     dates = get_analysis_snapshot_dates(ticker, limit=5)
@@ -88,52 +98,14 @@ def show_analysis_snapshot_table(ticker: str):
         key=f"snapshot_date_idx_{ticker}"
     )
 
-    snapshot = get_analysis_snapshot(ticker, dates[selected_idx]['batch_analysis_id'])
-    if not snapshot:
-        st.warning("Could not load this analysis snapshot.")
+    run = get_analysis_run(ticker, dates[selected_idx]['batch_analysis_id'])
+    if not run:
+        st.warning("Could not load this analysis run.")
         return
 
-    def fmt_price(value):
-        return f"${value:,.2f}" if value else "$0.00"
-
-    display_row = {
-        'Ticker': snapshot.get('Ticker'),
-        'Current_Price': fmt_price(snapshot.get('Current_Price')),
-        'DCF_Price': fmt_price(snapshot.get('DCF_Price')),
-        'Technical_Price': fmt_price(snapshot.get('Technical_Price')),
-        'Comparable_Price': fmt_price(snapshot.get('Comparable_Price')),
-        'Startup_Price': fmt_price(snapshot.get('Startup_Price')),
-        'Analyst_Price': fmt_price(snapshot.get('Analyst_Price')),
-        'Professional_Analyst_Recommendation': snapshot.get('Professional_Analyst_Recommendation'),
-        'Analyst_Count': snapshot.get('Analyst_Count'),
-        'Final_Recommendation': snapshot.get('Final_Recommendation'),
-        'Company_Type': snapshot.get('Company_Type'),
-        'Sector': snapshot.get('Sector'),
-        'Industry': snapshot.get('Industry'),
-        'Quality_Grade': snapshot.get('Quality_Grade'),
-    }
-    # Shrink font size and keep each cell on one line - 14 columns (several with long
-    # names like Professional_Analyst_Recommendation) squeezed into the page width at
-    # normal size/wrapping broke words mid-way ("Curr|ent_|Price"). nowrap + horizontal
-    # scroll on the table's own container reads far better than that, same as scrolling
-    # a wide spreadsheet. Scoped to stTable specifically since it's the only st.table
-    # used anywhere in this dashboard (confirmed via grep), so this can't bleed into
-    # unrelated tables elsewhere.
-    st.markdown("""
-        <style>
-        [data-testid="stTable"] { overflow-x: auto; }
-        [data-testid="stTable"] table { font-size: 0.75rem; }
-        [data-testid="stTable"] th, [data-testid="stTable"] td {
-            padding: 0.25rem 0.5rem;
-            white-space: nowrap;
-        }
-        </style>
-    """, unsafe_allow_html=True)
-
-    # st.table (static HTML), not st.dataframe (canvas-rendered interactive grid) - a
-    # one-row summary doesn't need sorting/scrolling, and a static table renders
-    # immediately without the grid's own async layout pass.
-    st.table(pd.DataFrame([display_row]).set_index('Ticker'))
+    st.caption(f"Saved analysis from {labels[selected_idx]}. Prices, targets and recommendations "
+               "are as of that run; sector, industry, company name and quality grade are today's.")
+    render_stock_detail(ticker, run, live=False)
 
 def get_timeline_data(ticker: str):
     """Get recommendation timeline data"""
