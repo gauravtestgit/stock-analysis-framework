@@ -15,19 +15,13 @@ _BERKSHIRE = ("Reported net income includes unrealised gains and losses on its ~
               "market. Check against Berkshire's operating earnings.")
 
 
-def _currency_mismatch(reports: str, trades: str) -> str:
-    return (f"Reports its financial statements in {reports} but trades in {trades}. The app doesn't "
-            f"convert currencies, so valuations built on reported figures are in {reports} and "
-            f"compared with a {trades} share price.")
-
-
 ATTENTION_LIST: Dict[str, str] = {
     'BRK-A': _BERKSHIRE,
     'BRK-B': _BERKSHIRE,
-    'ANZ.NZ': _currency_mismatch('AUD', 'NZD'),
-    'XRO.AX': _currency_mismatch('NZD', 'AUD'),
-    'BHP.AX': _currency_mismatch('USD', 'AUD'),
-    'RIO.AX': _currency_mismatch('USD', 'AUD'),
+    'ANZ.NZ': ("Yahoo's headline revenue and net income for this listing are about 1.75 times the "
+               "figures it gives for ANZ.AX, the same company (seen December 2026), so the P/E and P/S "
+               "values in the Comparable analysis are too high. The DCF uses the annual statements, "
+               "which agree."),
 }
 
 

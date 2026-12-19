@@ -157,7 +157,7 @@ def _run(results):
     captured = {}
     custom._run_scenario = lambda t, i, c, *a, overrides: captured.setdefault('cfg', c) and {}
     custom.run_preset_scenarios = False
-    custom.data_provider = SimpleNamespace(get_dcf_inputs=lambda t: None)
+    custom.data_provider = SimpleNamespace(get_dcf_inputs=lambda t: SimpleNamespace(currency_conversion=None))
     custom.analyze('T', {'company_info': {}, 'financial_metrics': {}})
     results.append(check("analyzer's config method reaches base case",
                          captured['cfg'].cost_of_equity_method == COST_OF_EQUITY_MARKET_RETURN))

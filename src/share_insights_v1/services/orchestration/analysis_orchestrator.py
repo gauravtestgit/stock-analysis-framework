@@ -10,6 +10,7 @@ from ..recommendation.recommendation_service import RecommendationService
 from ..comparison.analyst_comparison_service import AnalystComparisonService
 from ...utils.debug_printer import debug_print
 from ...config.attention_list import attention_note
+from ...utils.currency import unconverted_reason
 from datetime import datetime
 
 class AnalysisOrchestrator:
@@ -99,9 +100,13 @@ class AnalysisOrchestrator:
                 'company_type': company_type,
                 'financial_metrics': financial_metrics,
                 'quality_score': quality_result,
-                # Set for stocks on the hand-kept attention list: still
-                # analysed, but the reason says what to check manually
-                'attention_note': attention_note(ticker),
+                # Set for stocks on the hand-kept attention list (still
+                # analysed, but the reason says what to check manually) and
+                # for foreign reporters whose figures couldn't be converted
+                'attention_note': ' '.join(filter(None, (
+                    attention_note(ticker),
+                    unconverted_reason(financial_metrics.get('currency_conversion')),
+                ))) or None,
                 'analyses': {}
             }
             

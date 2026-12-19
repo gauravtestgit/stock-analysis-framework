@@ -3,6 +3,7 @@ from ...interfaces.analyzer import IAnalyzer
 from ...interfaces.peer_comparison_provider import PeerComparisonProvider
 from ...models.company import CompanyType
 from ...config.config import FinanceConfig
+from ...utils.currency import unconverted_reason
 from ...implementations.data_providers.yahoo_peer_provider import YahooPeerProvider
 
 class ComparableAnalyzer(IAnalyzer):
@@ -26,6 +27,9 @@ class ComparableAnalyzer(IAnalyzer):
         try:
             metrics = data.get('financial_metrics', {})
             company_info = data.get('company_info', {})
+            problem = unconverted_reason(metrics.get('currency_conversion'))
+            if problem:
+                return {'error': problem}
 
             # Financial metrics
             total_revenue = metrics.get('total_revenue', 0)
@@ -156,6 +160,7 @@ class ComparableAnalyzer(IAnalyzer):
                 'peer_averages': peer_averages,
                 'relative_position': relative_position,
                 'peer_insights': peer_insights,
+                'currency_conversion': metrics.get('currency_conversion'),
                 'parameters_used': {
                     'pe_multiple': f"{target_multiples['pe']:.1f}x",
                     'ps_multiple': f"{target_multiples['ps']:.1f}x",

@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from typing import Callable, Optional
+from typing import Any, Callable, Dict, Optional
 
 import pandas as pd
 
@@ -42,6 +42,7 @@ class DCFInputs:
     valuation math never talks to a data source directly.
 
     Annual series are ordered most recent first and keep NaN gaps as reported.
+    Money figures are in the currency the shares trade in (see currency_conversion).
     """
     symbol: str
     fcf_row: Optional[pd.Series]          # None when the provider reports no Free Cash Flow line
@@ -77,6 +78,10 @@ class DCFInputs:
     beta_price_history_loader: Callable[[], Optional[BenchmarkPriceHistory]] = field(
         default=_no_price_history, repr=False)
     _beta_price_history: object = field(default=_NOT_LOADED, init=False, repr=False)
+
+    # Set when the company reports in another currency than it trades in
+    # (CurrencyConversion.to_dict()). A None rate means it couldn't be converted.
+    currency_conversion: Optional[Dict[str, Any]] = None
 
     @property
     def forward_estimates(self) -> ForwardEstimates:

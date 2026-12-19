@@ -57,6 +57,23 @@ from live_analysis to show stored runs. Stored runs keep every analyzer's
 raw output but not the company metrics. Price, sector and name are fetched
 fresh, which the page states.
 
+### Foreign reporters are converted to the trading currency
+
+`YahooFinanceProvider` converts reported figures when Yahoo's
+`financialCurrency` differs from `currency` (SONY, JD, BHP.AX, XRO.AX).
+Helpers are in `utils/currency.py`. Decisions behind it:
+- Today's rate is used for every year, so currency moves don't leak into
+  growth rates. The risk-free rate stays that of the reporting currency.
+- Yahoo's EPS is already in the trading currency; don't convert it again.
+  Its EV/EBITDA, P/S and (for some ADRs) book value per share mix currencies
+  or share bases, so they are recalculated.
+- Converted stocks use `impliedSharesOutstanding`: RIO.AX's
+  `sharesOutstanding` covers only the Australian line.
+- With no rate, or prices in pence (London), DCF, Comparable and Startup
+  return an error instead of a value in the wrong currency.
+- Not done: peers' multiples in `yahoo_peer_provider.py` still come straight
+  from Yahoo, so foreign peers' P/S and EV/EBITDA can be wrong.
+
 ## Parked work (wait for the owner's go-ahead)
 
 ### DCF growth path (parked 2026-12-16)
@@ -84,10 +101,6 @@ Found, not fixed:
 Leaving these as they are costs little: growth stocks come out about 1–4%
 high and cyclicals 3–6% low, with no recommendation changes in the test.
 Don't change the growth path without recalibrating the caps.
-
-Suggested as the next DCF task instead: currency conversion for stocks that
-report in a different currency from their listing (BHP, RIO, XRO, ANZ.NZ).
-Not started.
 
 ### Merge business_model_analyzer's LLM calls (requested 2026-11-02)
 

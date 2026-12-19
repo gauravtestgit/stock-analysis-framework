@@ -34,6 +34,7 @@ from src.share_insights_v1.dashboard.login_page import check_authentication, ren
 from src.share_insights_v1.implementations.llm_providers.llm_manager import LLMManager
 from src.share_insights_v1.utils.prompt_loader import ThesisPromptLoader
 from src.share_insights_v1.services.storage.thesis_storage_service import ThesisStorageService
+from src.share_insights_v1.utils.currency import conversion_caption
 from src.share_insights_v1.utils.formatters import format_currency, get_scale_and_label
 from src.share_insights_v1.utils.logging import log_page_view
 from src.share_insights_v1.utils.income_stmt_helpers import get_revenue_value
@@ -1770,6 +1771,13 @@ def render_stock_detail(ticker, data, live=True):
         ], cols=2)
 
     st.caption(f"Confidence: {rec.get('confidence', 'N/A')}")
+    converted = conversion_caption(
+        fm.get('currency_conversion')
+        # Stored runs have no financial metrics, but their valuations record it
+        or ((analyses.get('dcf') or {}).get('dcf_calculations') or {}).get('currency_conversion')
+        or (analyses.get('comparable') or {}).get('currency_conversion'))
+    if converted:
+        st.caption(converted)
     if data.get('attention_note'):
         st.warning(f"**Check manually before relying on this.** {data['attention_note']}")
 

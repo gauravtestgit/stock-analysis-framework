@@ -41,14 +41,14 @@ ROWS = [
 ]
 
 
-def _service_run(rows, ticker='TEST'):
+def _service_run(rows, ticker='TEST', conversion=None):
     query = mock.Mock()
     query.filter.return_value.all.return_value = rows
     session = mock.Mock()
     session.query.return_value = query
     with mock.patch.object(has, 'SessionLocal', return_value=session), \
          mock.patch.object(has, '_fetch_live_classification',
-                           return_value=('Technology', 'Software', 'B', 'Test Corp')):
+                           return_value=('Technology', 'Software', 'B', 'Test Corp', conversion)):
         return has.HistoricalAnalysisService().get_analysis_run(ticker, 'abc')
 
 
@@ -66,6 +66,16 @@ def test_service(results):
     results.append(check('run date', run['analysis_date'] == RUN_DATE))
     results.append(check('attention note looked up', 'attention_note' in run and run['attention_note'] is None))
     results.append(check('attention-listed ticker gets its note', _service_run(ROWS, 'BRK-B')['attention_note']))
+
+    # Runs saved before currency conversion existed
+    conv = {'from_currency': 'JPY', 'to_currency': 'USD', 'rate': 0.0062, 'as_of': '2026-12-18', 'problem': None}
+    note = _service_run(ROWS, conversion=conv)['attention_note'] or ''
+    results.append(check('unconverted stored run is flagged', 'JPY' in note and 'saved before' in note))
+    converted_rows = [_row('dcf', {'predicted_price': 80.0, 'dcf_calculations': {'currency_conversion': conv}})]
+    results.append(check('converted stored run is not flagged',
+                         _service_run(converted_rows, conversion=conv)['attention_note'] is None))
+    results.append(check('run without valuations is not flagged',
+                         _service_run(ROWS[1:], conversion=conv)['attention_note'] is None))
 
     # A run saved without its final_recommendation raw_data falls back to the row
     bare_final = ROWS[:3] + [_row('final_recommendation', None, rec='Sell', target=90.0, confidence='High')]
