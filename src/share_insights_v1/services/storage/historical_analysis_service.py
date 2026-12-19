@@ -25,12 +25,29 @@ def _fetch_live_classification(ticker: str) -> tuple:
 
         metrics = YahooFinanceProvider().get_financial_metrics(ticker)
         if 'error' in metrics:
-            return '', '', '', ''
+            return '', '', '', '', None
 
         grade = QualityScoreCalculator().calculate(metrics).get('grade', '')
-        return metrics.get('sector', ''), metrics.get('industry', ''), grade, metrics.get('long_name', '') or ''
+        return (metrics.get('sector', ''), metrics.get('industry', ''), grade,
+                metrics.get('long_name', '') or '', metrics.get('currency_conversion'))
     except Exception:
-        return '', '', '', ''
+        return '', '', '', '', None
+
+
+def _saved_before_conversion_note(analyses: Dict[str, Any], conversion: Optional[Dict[str, Any]]) -> Optional[str]:
+    """A warning for a stored run whose valuations were built on reported
+    figures in the wrong currency, because it was saved before the app
+    converted them. `conversion` is what the stock needs today."""
+    if not conversion:
+        return None
+    dcf, comparable, startup = (analyses.get(k) or {} for k in ('dcf', 'comparable', 'startup'))
+    valued = any(a.get('predicted_price') for a in (dcf, comparable, startup))
+    converted = any(c.get('currency_conversion') for c in (dcf.get('dcf_calculations') or {}, comparable, startup))
+    if not valued or converted:
+        return None
+    return (f"This run was saved before the app converted currencies. The company reports in "
+            f"{conversion['from_currency']} and trades in {conversion['to_currency']}, so this run's DCF, "
+            f"Comparable and Startup values and its final recommendation aren't reliable. Run a new analysis.")
 
 class HistoricalAnalysisService:
     """Service for retrieving historical analysis data"""
@@ -106,7 +123,7 @@ class HistoricalAnalysisService:
             final_raw = (final_row.raw_data or {}) if final_row else {}
             current_price = next((row.current_price for row in rows if row.current_price), 0)
 
-            sector, industry, quality_grade, _ = _fetch_live_classification(ticker)
+            sector, industry, quality_grade, _, _ = _fetch_live_classification(ticker)
 
             return {
                 'date': rows[0].analysis_date,
@@ -158,7 +175,7 @@ class HistoricalAnalysisService:
                 {'recommendation': final_row.recommendation, 'target_price': final_row.target_price,
                  'confidence': final_row.confidence} if final_row else {})
             current_price = next((row.current_price for row in rows if row.current_price), 0)
-            sector, industry, quality_grade, long_name = _fetch_live_classification(ticker)
+            sector, industry, quality_grade, long_name, conversion = _fetch_live_classification(ticker)
 
             from ...config.attention_list import attention_note
             return {
@@ -176,7 +193,8 @@ class HistoricalAnalysisService:
                 },
                 'financial_metrics_partial': True,
                 'quality_grade': quality_grade,
-                'attention_note': attention_note(ticker),
+                'attention_note': ' '.join(filter(None, (
+                    attention_note(ticker), _saved_before_conversion_note(analyses, conversion)))) or None,
             }
         finally:
             db.close()

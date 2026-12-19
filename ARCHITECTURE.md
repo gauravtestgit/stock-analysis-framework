@@ -826,8 +826,8 @@ python migrate_investment_theses.py
    ticker through the dashboard or `POST /analyze/{ticker}` for the full picture.
 7. **Attention list**: stocks with a known data or model problem the app can't fix for
    itself are listed by hand in `config/attention_list.py` with the reason (e.g. Berkshire's
-   earnings include unrealised investment gains; dual-currency stocks such as ANZ.NZ, BHP.AX
-   report in one currency and trade in another, and nothing is converted). They're still
+   earnings include unrealised investment gains). Stocks whose reported figures couldn't be
+   converted to the trading currency (`utils/currency.py`) get a note too. They're still
    analysed; the reason comes back as `attention_note` in the API response, shows as a
    warning on the Live Analysis page and fills the `Attention` column of batch CSVs.
    Add or remove stocks as problems are found or fixed

@@ -120,6 +120,10 @@ Companies are discounted at the 10-year government bond yield of the currency th
 - **USD and others:** the live US 10-year Treasury yield (`^TNX` on Yahoo).
 - **NZD and AUD:** Yahoo has no quote, so the yields are set by hand in `risk_free_rates.py`. Update them from RBNZ table B2 and RBA table F2 after each central bank rate decision, and set `as_of` to the date of the figure. The dashboard shows the source and date next to the DCF, so a stale rate is easy to spot.
 
+### Currency conversion
+
+Some companies report in one currency and trade in another (Sony reports in yen, its US shares trade in USD). Their statements, debt, cash and revenue are converted to the trading currency at the latest Yahoo exchange rate before any valuation. The page shows the rate and its date. If no rate is available, or the price is quoted in pence (London), the DCF and Comparable analyses return an error instead of a misleading value.
+
 ### Residual income model (banks, insurers, lenders)
 
 A Financial Services company uses this model when any of these is true:

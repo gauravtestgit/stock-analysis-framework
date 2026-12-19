@@ -6,6 +6,7 @@ from ...models.dcf_inputs import DCFInputs
 from ..calculators import dcf_yf_new as dcf_yf
 from ..calculators.residual_income import uses_residual_income, value_equity as residual_income_value
 from ...config.config import FinanceConfig, COST_OF_EQUITY_MARKET_RETURN, other_cost_of_equity_method
+from ...utils.currency import unconverted_reason
 from ...utils.debug_printer import debug_print
 
 class DCFAnalyzer(IAnalyzer):
@@ -69,6 +70,10 @@ class DCFAnalyzer(IAnalyzer):
                 inputs = self.data_provider.get_dcf_inputs(ticker)
             except Exception as e:
                 raise Exception(f"DCF calculation failed: {e}")
+            # A value in the wrong currency is worse than none
+            problem = unconverted_reason(inputs.currency_conversion)
+            if problem:
+                raise Exception(problem)
 
             base = self._run_scenario(
                 ticker, inputs, base_tmp_config, metrics, company_type,
@@ -199,6 +204,7 @@ class DCFAnalyzer(IAnalyzer):
             dcf_calcuations = residual_income_value(inputs, cfg)
         else:
             dcf_calcuations = dcf_yf.get_share_price(ticker_symbol=ticker, config=cfg, inputs=inputs)
+        dcf_calcuations['currency_conversion'] = inputs.currency_conversion
         share_price = dcf_calcuations.get('share_price', 0) or 0
         equity_value = dcf_calcuations.get('equity_value', 0) or 0
 

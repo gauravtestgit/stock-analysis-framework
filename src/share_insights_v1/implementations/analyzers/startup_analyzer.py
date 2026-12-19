@@ -2,6 +2,7 @@ from typing import Dict, Any, Optional
 from ...interfaces.analyzer import IAnalyzer
 from ...models.company import CompanyType
 from ...config.config import FinanceConfig
+from ...utils.currency import unconverted_reason
 from ...utils.income_stmt_helpers import get_revenue_row, REVENUE_KEYS, statement_frame
 import numpy as np
 
@@ -15,6 +16,9 @@ class StartupAnalyzer(IAnalyzer):
         """Perform startup analysis"""
         try:
             metrics = data.get('financial_metrics', {})
+            problem = unconverted_reason(metrics.get('currency_conversion'))
+            if problem:
+                return {'error': problem}
             company_info = data.get('company_info', {})
             sector = company_info.get('sector', '')
             industry = company_info.get('industry', '')

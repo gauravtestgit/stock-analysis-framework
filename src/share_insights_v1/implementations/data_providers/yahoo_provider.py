@@ -1,5 +1,7 @@
 import yfinance as yf
 import logging
+import threading
+import time
 import pandas as pd
 from typing import Dict, Any, List, Optional, Tuple
 from ...config.risk_free_rates import LOCAL_RISK_FREE_RATES
@@ -7,6 +9,7 @@ from ...interfaces.data_provider import IDataProvider
 from ...models.financial_metrics import FinancialMetrics
 from ...models.dcf_inputs import DCFInputs, ForwardEstimates, AnalystEstimate, BenchmarkPriceHistory
 from ...utils.rate_limit_tracker import rate_tracker
+from ...utils.currency import MINOR_UNITS, CurrencyConversion, convert_statement
 from ...utils.debug_printer import debug_print
 from ...utils.income_stmt_helpers import REVENUE_KEYS, get_ebitda_row
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -25,8 +28,98 @@ _DUAL_CLASS_TICKERS = {
 
 class YahooFinanceProvider(IDataProvider):
     """Yahoo Finance data provider implementation"""
-    def get_revenue_trend(self, stock: yf.Ticker, info: Dict = None) -> Dict:
-        """Get revenue trend from yfinance - optimized with parallel DataFrame fetching"""
+
+    # Exchange rates are shared by every instance (batch runs analyse thousands
+    # of stocks) and refreshed hourly
+    _FX_TTL_SECONDS = 3600
+    _fx_cache: Dict[Tuple[str, str], Tuple[float, str, float]] = {}  # pair -> (rate, as_of, fetched at)
+    _fx_lock = threading.Lock()
+
+    def _get_exchange_rate(self, from_currency: str, to_currency: str) -> Tuple[Optional[float], Optional[str]]:
+        """(units of to_currency per unit of from_currency, date of the rate),
+        or (None, None). A failed refresh falls back to the last rate fetched."""
+        key = (from_currency, to_currency)
+        with self._fx_lock:
+            cached = self._fx_cache.get(key)
+            if cached and time.time() - cached[2] < self._FX_TTL_SECONDS:
+                return cached[0], cached[1]
+            for symbol, inverted in ((f'{from_currency}{to_currency}=X', False),
+                                     (f'{to_currency}{from_currency}=X', True)):
+                try:
+                    closes = self.get_close_history(symbol, '1mo').dropna()
+                except Exception as e:
+                    debug_print(f"Exchange rate {symbol} unavailable: {e}")
+                    continue
+                if closes.empty or closes.iloc[-1] <= 0:
+                    continue
+                rate = float(closes.iloc[-1])
+                rate = 1 / rate if inverted else rate
+                as_of = str(closes.index[-1])[:10]
+                self._fx_cache[key] = (rate, as_of, time.time())
+                return rate, as_of
+            return (cached[0], cached[1]) if cached else (None, None)
+
+    def _get_currency_conversion(self, info: Dict) -> Optional[CurrencyConversion]:
+        """How to get this company's reported figures into its trading
+        currency, or None when they're already in it."""
+        reports, trades = info.get('financialCurrency'), info.get('currency')
+        if not reports or not trades or reports == trades:
+            return None
+        if trades in MINOR_UNITS:
+            return CurrencyConversion(
+                reports, trades, problem=f"prices quoted in hundredths of a {MINOR_UNITS[trades]} aren't supported")
+        rate, as_of = self._get_exchange_rate(reports, trades)
+        if not rate:
+            return CurrencyConversion(reports, trades, problem='no exchange rate available')
+        return CurrencyConversion(reports, trades, rate=rate, as_of=as_of)
+
+    @staticmethod
+    def _shares_outstanding(info: Dict, conversion: Optional[CurrencyConversion]):
+        """Shares to divide whole-company figures by. For companies listed
+        abroad Yahoo's sharesOutstanding can cover one line of stock only
+        (RIO.AX: the Australian line, under a quarter of the group), so
+        converted stocks use the count its market cap is based on."""
+        shares = info.get('sharesOutstanding', 0)
+        if conversion and conversion.rate:
+            return info.get('impliedSharesOutstanding') or shares
+        return shares
+
+    @staticmethod
+    def _ev_to_ebitda(info: Dict, conversion: Optional[CurrencyConversion]) -> Optional[float]:
+        """Yahoo's EV/EBITDA adds debt in the reporting currency to a market
+        cap in the trading currency, so it's recalculated for converted stocks."""
+        if not (conversion and conversion.rate):
+            return info.get('enterpriseToEbitda')
+        ebitda, market_cap = info.get('ebitda'), info.get('marketCap')
+        if not ebitda or not market_cap:
+            return None
+        net_debt = (info.get('totalDebt') or 0) - (info.get('totalCash') or 0)
+        return (market_cap + net_debt * conversion.rate) / (ebitda * conversion.rate)
+
+    def _convert_metrics(self, metrics: Dict[str, Any], info: Dict, conversion: CurrencyConversion,
+                         book_equity: Optional[float]) -> None:
+        """Put get_financial_metrics' reported figures in the trading currency,
+        in place. Statements and the figures read from them (free cash flow,
+        total assets) are converted already; EPS comes from Yahoo converted."""
+        rate = conversion.rate
+        for key in ('ebitda', 'total_revenue', 'net_income', 'total_debt', 'total_cash'):
+            metrics[key] = (metrics.get(key) or 0) * rate
+        shares, price = metrics['shares_outstanding'] or 0, metrics['current_price'] or 0
+        market_cap = metrics.get('market_cap') or 0
+        metrics['cash_per_share'] = metrics['total_cash'] / shares if shares else 0
+        metrics['enterprise_value'] = market_cap + metrics['total_debt'] - metrics['total_cash'] if market_cap else 0
+        metrics['ev_ebitda_multiple'] = self._ev_to_ebitda(info, conversion)
+        metrics['ps_ratio'] = (market_cap / metrics['total_revenue']
+                               if market_cap and metrics['total_revenue'] > 0 else None)
+        # Yahoo's bookValue is per ordinary share for some ADRs (TM, TSM)
+        # rather than per ADR, so it's worked out from the balance sheet
+        if book_equity is not None and shares:
+            metrics['book_value_per_share'] = book_equity / shares
+            metrics['pb_ratio'] = price / metrics['book_value_per_share'] if price and book_equity > 0 else None
+
+    def get_revenue_trend(self, stock: yf.Ticker, info: Dict = None, rate: Optional[float] = None) -> Dict:
+        """Get revenue trend from yfinance - optimized with parallel DataFrame fetching.
+        `rate` converts every money figure into the trading currency."""
         
         # Parallel DataFrame fetching
         def fetch_dataframe(attr_name):
@@ -49,7 +142,7 @@ class YahooFinanceProvider(IDataProvider):
             for future in as_completed(future_to_attr):
                 attr_name = future_to_attr[future]
                 try:
-                    dataframes[attr_name] = future.result()
+                    dataframes[attr_name] = convert_statement(future.result(), rate)
                 except Exception as e:
                     print(f"Error fetching {attr_name}: {e}")
                     dataframes[attr_name] = None
@@ -114,6 +207,9 @@ class YahooFinanceProvider(IDataProvider):
         revenue_data['current_revenue'] = info.get('totalRevenue', 0)
         revenue_data['revenue_growth'] = info.get('revenueGrowth', 0)
         revenue_data['current_net_income'] = info.get('netIncomeToCommon', 0)
+        if rate:
+            for key in ('current_revenue', 'current_net_income'):
+                revenue_data[key] = (revenue_data[key] or 0) * rate
         revenue_data['quarterly_revenue_growth'] = info.get('quarterlyRevenueGrowth', 0)
 
         # info['revenueGrowth'] is Yahoo's YoY growth for the single most recent
@@ -145,8 +241,10 @@ class YahooFinanceProvider(IDataProvider):
             rate_tracker.track_request(ticker)
             stock = yf.Ticker(ticker)
             info = stock.info
-            revenue_data = self.get_revenue_trend(stock, info)
-            cashflow = stock.cashflow
+            conversion = self._get_currency_conversion(info)
+            rate = conversion.rate if conversion else None
+            revenue_data = self.get_revenue_trend(stock, info, rate)
+            cashflow = convert_statement(stock.cashflow, rate)
 
             fcf = 0
             if not cashflow.empty and 'Free Cash Flow' in cashflow.index:
@@ -162,8 +260,13 @@ class YahooFinanceProvider(IDataProvider):
             # falling back to a denominator of 1 and returning total_revenue
             # itself (a dollar figure) as if it were a ratio.
             total_assets = 0
+            book_equity = None  # only needed for converted stocks
             try:
-                balance_sheet = stock.balance_sheet
+                balance_sheet = convert_statement(stock.balance_sheet, rate)
+                if rate:
+                    equity_row = self._first_row(balance_sheet, ('Common Stock Equity', 'Stockholders Equity'))
+                    if equity_row is not None and not equity_row.dropna().empty:
+                        book_equity = float(equity_row.dropna().iloc[0])
                 if not balance_sheet.empty and 'Total Assets' in balance_sheet.index:
                     assets_data = balance_sheet.loc['Total Assets'].dropna()
                     if len(assets_data) > 0:
@@ -219,7 +322,7 @@ class YahooFinanceProvider(IDataProvider):
                 from datetime import datetime
                 date_short_interest = datetime.fromtimestamp(info['dateShortInterest']).strftime('%Y-%m-%d')
 
-            return {
+            metrics = {
                 'market_cap': info.get('marketCap', 0),
                 'sector': info.get('sector', ''),
                 'industry': info.get('industry', ''),
@@ -256,7 +359,7 @@ class YahooFinanceProvider(IDataProvider):
                 'total_debt': info.get('totalDebt', 0) or 0,
                 'total_cash': info.get('totalCash', 0) or 0,
                 'total_assets': total_assets,
-                'shares_outstanding': info.get('sharesOutstanding', 0),
+                'shares_outstanding': self._shares_outstanding(info, conversion),
                 'float_shares': info.get('floatShares', 0),
                 'current_price': info.get('currentPrice') or info.get('regularMarketPrice') or info.get('navPrice') or info.get('previousClose') or info.get('ask') or info.get('bid') or 0,
                 'beta': info.get('beta', 1.0),
@@ -287,8 +390,14 @@ class YahooFinanceProvider(IDataProvider):
                 'fifty_two_week_high': info.get('fiftyTwoWeekHigh'),
                 'fifty_two_week_low': info.get('fiftyTwoWeekLow'),
                 # Add forward metrics to financial_metrics
-                **forward_metrics
+                **forward_metrics,
+                # Set when the company reports in another currency than it
+                # trades in; None for everything else
+                'currency_conversion': conversion.to_dict() if conversion else None,
             }
+            if rate:
+                self._convert_metrics(metrics, info, conversion, book_equity)
+            return metrics
         except Exception as e:
             rate_tracker.check_rate_limit_error(str(e), ticker)
             return {'error': str(e)}
@@ -535,9 +644,13 @@ class YahooFinanceProvider(IDataProvider):
             stock = yf.Ticker(symbol)
             income = stock.income_stmt
             cashflow = stock.cashflow
+            conversion = self._get_currency_conversion(stock.info)
         except Exception as e:
             rate_tracker.check_rate_limit_error(str(e), symbol)
             raise
+        if conversion:
+            income = convert_statement(income, conversion.rate)
+            cashflow = convert_statement(cashflow, conversion.rate)
         return {
             'income_statement': income if income is not None else pd.DataFrame(),
             'cashflow': cashflow if cashflow is not None else pd.DataFrame(),
@@ -553,6 +666,11 @@ class YahooFinanceProvider(IDataProvider):
         except Exception as e:
             rate_tracker.check_rate_limit_error(str(e), ticker)
             raise
+
+        conversion = self._get_currency_conversion(info)
+        rate = conversion.rate if conversion else None
+        cashflow = convert_statement(cashflow, rate)
+        income_stmt = convert_statement(income_stmt, rate)
 
         fcf_row = None
         if cashflow is not None and not cashflow.empty and 'Free Cash Flow' in cashflow.index:
@@ -573,13 +691,13 @@ class YahooFinanceProvider(IDataProvider):
             fcf_row=fcf_row,
             ebitda_row=ebitda_row,
             income_statement=income_stmt if income_stmt is not None else pd.DataFrame(),
-            total_debt=info.get('totalDebt', 0) or 0,
-            total_cash=info.get('totalCash', 0) or 0,
-            shares_outstanding=info.get('sharesOutstanding', 0),
+            total_debt=(info.get('totalDebt', 0) or 0) * (rate or 1),
+            total_cash=(info.get('totalCash', 0) or 0) * (rate or 1),
+            shares_outstanding=self._shares_outstanding(info, conversion),
             previous_close=info.get('previousClose', 0),
             # Yahoo leaves this out, or sends None, when book equity is negative
             debt_to_equity_pct=info.get('debtToEquity') or 0,
-            ev_to_ebitda=info.get('enterpriseToEbitda'),
+            ev_to_ebitda=self._ev_to_ebitda(info, conversion),
             beta=info.get('beta'),
             sector=info.get('sector', ''),
             industry=info.get('industry', ''),
@@ -588,10 +706,11 @@ class YahooFinanceProvider(IDataProvider):
             country=info.get('country'),
             dividends_paid_row=dividends_paid_row,
             share_buybacks_row=share_buybacks_row,
-            book_equity_loader=lambda: self._get_book_equity(stock, ticker),
+            book_equity_loader=lambda: self._get_book_equity(stock, ticker, rate),
             risk_free_rate_source=risk_free_rate_source,
-            forward_estimates_loader=lambda: self._get_forward_estimates(stock, ticker),
+            forward_estimates_loader=lambda: self._get_forward_estimates(stock, ticker, rate),
             beta_price_history_loader=lambda: self._get_beta_price_history(ticker, info.get('market')),
+            currency_conversion=conversion.to_dict() if conversion else None,
         )
 
     @staticmethod
@@ -604,12 +723,12 @@ class YahooFinanceProvider(IDataProvider):
                 return df.loc[key]
         return None
 
-    def _get_book_equity(self, stock: yf.Ticker, ticker: str) -> Optional[pd.Series]:
+    def _get_book_equity(self, stock: yf.Ticker, ticker: str, rate: Optional[float] = None) -> Optional[pd.Series]:
         """Common shareholders' equity per fiscal year end, most recent first
         (excludes preferred equity, so it matches net income to common)."""
         try:
             rate_tracker.track_request(ticker)
-            balance_sheet = stock.balance_sheet
+            balance_sheet = convert_statement(stock.balance_sheet, rate)
         except Exception as e:
             rate_tracker.check_rate_limit_error(str(e), ticker)
             debug_print(f"Balance sheet unavailable for {ticker}: {e}")
@@ -655,7 +774,7 @@ class YahooFinanceProvider(IDataProvider):
             rate_tracker.check_rate_limit_error(str(e), '^TNX')
             return None, None
 
-    def _get_forward_estimates(self, stock: yf.Ticker, ticker: str) -> ForwardEstimates:
+    def _get_forward_estimates(self, stock: yf.Ticker, ticker: str, rate: Optional[float] = None) -> ForwardEstimates:
         def _num(value):
             return None if value is None or pd.isna(value) else float(value)
 
@@ -686,8 +805,18 @@ class YahooFinanceProvider(IDataProvider):
             rate_tracker.check_rate_limit_error(str(e), ticker)
             debug_print(f"Long-term growth estimate lookup failed: {e}")
 
+        eps, revenue = _next_year('earnings_estimate'), _next_year('revenue_estimate')
+        if rate:
+            # Revenue estimates are in the reporting currency. EPS estimates
+            # are in either (SONY: USD, JD: CNY) with nothing to say which, so
+            # only their growth is kept.
+            if revenue and revenue.average is not None:
+                revenue.average *= rate
+            if eps:
+                eps.average = None
+
         return ForwardEstimates(
-            eps_next_year=_next_year('earnings_estimate'),
-            revenue_next_year=_next_year('revenue_estimate'),
+            eps_next_year=eps,
+            revenue_next_year=revenue,
             long_term_growth=long_term_growth,
         )

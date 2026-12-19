@@ -9,6 +9,8 @@ Older saved results lack some inputs; those steps show what they can.
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
+from src.share_insights_v1.utils.currency import conversion_caption
+
 
 @dataclass
 class Section:
@@ -296,9 +298,12 @@ def build_workings(result: Dict) -> List[Section]:
     dc = result.get('dcf_calculations') or {}
     if not dc:
         return []
-    if dc.get('valuation_model') == 'residual_income':
-        return _residual_income_sections(result)
-    return _dcf_sections(result)
+    sections = (_residual_income_sections(result) if dc.get('valuation_model') == 'residual_income'
+                else _dcf_sections(result))
+    converted = conversion_caption(dc.get('currency_conversion'))
+    if converted:
+        sections[0].note = ' '.join(filter(None, (converted, sections[0].note)))
+    return sections
 
 
 def settings_line(result: Dict) -> str:
