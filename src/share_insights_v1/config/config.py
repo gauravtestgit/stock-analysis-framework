@@ -241,6 +241,14 @@ class FinanceConfig:
             max_cagr=0.08, terminal_growth=0.015, ev_ebitda_multiple=8.0,
             pe_multiple=15.0, ps_multiple=1.0, pb_multiple=1.5, cyclical_discount=0.15
         ),
+        # Pipelines and storage earn contracted, often inflation-indexed fees
+        # rather than the oil price, so they get a terminal growth near
+        # long-run inflation instead of Energy's 1.5%. The other values are
+        # Energy's, unchanged.
+        'Oil & Gas Midstream': IndustryConfig(
+            max_cagr=0.08, terminal_growth=0.025, ev_ebitda_multiple=8.0,
+            pe_multiple=15.0, ps_multiple=1.0, pb_multiple=1.5, cyclical_discount=0.15
+        ),
         'Oil & Gas E&P': IndustryConfig(
             max_cagr=0.10, terminal_growth=0.010, ev_ebitda_multiple=6.0,
             pe_multiple=12.0, ps_multiple=0.8, pb_multiple=1.2, cyclical_discount=0.20
