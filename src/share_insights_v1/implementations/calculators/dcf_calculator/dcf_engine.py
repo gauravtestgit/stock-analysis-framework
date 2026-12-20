@@ -3,6 +3,7 @@ from .growth_calculator import GrowthCalculator
 from .terminal_calculator import TerminalCalculator
 from .wacc_calculator import WACCCalculator
 from .fcf_projector import FCFProjector
+from .interest_addback import add_back_interest
 from ....utils.debug_printer import debug_print
 from ....config.config import FinanceConfig
 from ....models.dcf_inputs import DCFInputs
@@ -32,6 +33,11 @@ class DCFEngine:
             # 1. Calculate WACC
             wacc_data = self.wacc_calc.calculate_wacc(inputs)
             wacc = wacc_data['wacc']
+
+            # 1b. Value free cash flow before interest: it's discounted at WACC
+            # and net debt is subtracted below, so interest must not also come
+            # out of the cash flow
+            inputs, interest_addback = add_back_interest(inputs, wacc_data['tax_rate'])
 
             # 2. Calculate growth rates
             fcf_cagr = self.growth_calc.calculate_fcf_cagr(inputs)
@@ -93,7 +99,8 @@ class DCFEngine:
                 ticker_symbol, inputs, wacc_data, fcf_cagr, ebitda_cagr,
                 fcf_future, ebitda_future, terminal_data, terminal_caps,
                 projected_fcf, pv_fcf_list, pv_fcf, pv_terminal_value,
-                enterprise_value, risk_adjusted_equity, confidence, forward_guidance
+                enterprise_value, risk_adjusted_equity, confidence, forward_guidance,
+                interest_addback
             )
             
         except Exception as e:
@@ -184,7 +191,8 @@ class DCFEngine:
                         ebitda_future: float, terminal_data: Dict, terminal_caps: Dict,
                         projected_fcf: list, pv_fcf_list: list, pv_fcf: float,
                         pv_terminal_value: float, enterprise_value: float,
-                        equity_data: Dict, confidence: str, forward_guidance: Dict = None) -> Dict:
+                        equity_data: Dict, confidence: str, forward_guidance: Dict = None,
+                        interest_addback: Dict = None) -> Dict:
         """Compile all results into final dictionary"""
 
         return {
@@ -233,7 +241,8 @@ class DCFEngine:
             'terminal_ratio': terminal_caps['original_ratio'],
             # Inputs to each step, so the workings can be checked by hand
             'equity_weight': wacc_data['equity_weight'],
-            'base_fcf': self._latest_value(inputs.fcf_row),
+            'base_fcf': self._latest_value(inputs.fcf_row),   # before interest when interest was added back
+            'interest_addback': interest_addback or {},
             'base_ebitda': self._latest_value(inputs.ebitda_row),
             'projection_years': self.config.years,
             'terminal_growth': terminal_data.get('terminal_growth_used'),

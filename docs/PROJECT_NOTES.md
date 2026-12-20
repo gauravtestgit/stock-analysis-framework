@@ -74,6 +74,24 @@ Helpers are in `utils/currency.py`. Decisions behind it:
 - Not done: peers' multiples in `yahoo_peer_provider.py` still come straight
   from Yahoo, so foreign peers' P/S and EV/EBITDA can be wrong.
 
+### DCF values free cash flow before interest
+
+Free cash flow is discounted at WACC and net debt is subtracted, so the DCF
+adds after-tax interest back to Yahoo's "Free Cash Flow" (operating cash flow
+minus capex) when interest paid sits inside operating cash flow. Before
+2026-12-21 lenders were counted twice; KMI went from $19.02 to $26.13.
+`dcf_calculator/interest_addback.py` does it; the provider decides the section:
+- "Interest Paid Cfo" / "Interest Paid Direct" (most ASX/NZX), or a US
+  company (US GAAP puts interest in operating): added back.
+- "Interest Paid Cff" (TLS.AX, ORG.AX, TSM, SAP): already before interest,
+  nothing added.
+- Not added when the latest year has no figure (AAPL), or interest paid is
+  over 5x the income statement's interest expense (a lending arm: TM, GM).
+- Known gap: F and DE have lending arms the 5x check doesn't catch. Their
+  DCFs were already unreliable because the lending arm's debt is subtracted.
+- QAN.AX falls when its FCF turns slightly positive: the engine then averages
+  in a tiny perpetuity value instead of using the exit multiple alone.
+
 ## Parked work (wait for the owner's go-ahead)
 
 ### DCF growth path (parked 2026-12-16)

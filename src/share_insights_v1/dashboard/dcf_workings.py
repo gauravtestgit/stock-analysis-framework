@@ -147,6 +147,17 @@ def _dcf_sections(result: Dict) -> List[Section]:
     else:
         s.note = (f"Latest FCF {money(base)} grows {growth} (historical growth"
                   f"{f', capped at {cap}' if cap else ''}). Each year is discounted at WACC {pct(wacc)}.")
+    addback = dc.get('interest_addback') or {}
+    if addback.get('applied'):
+        s.rows.append(('Reported FCF', 'operating cash flow − capex; interest paid is already taken out',
+                       money(addback.get('reported_fcf'))))
+        s.rows.append(('Add back interest', f"{money(addback.get('interest_paid'))} interest paid × "
+                                            f"(1 − {pct(addback.get('tax_rate'), 1)})",
+                       money(addback.get('amount'))))
+        s.rows.append(('FCF before interest', 'what the whole business produces; debt is subtracted in step 4',
+                       money(base)))
+    elif addback.get('reason'):
+        s.note += f" Free cash flow is not adjusted for interest: {addback['reason']}."
     rows = []
     for t, (fcf, pv) in enumerate(zip(fcfs, pvs), 1):
         rows.append([str(t), money(fcf), f"{_discount_factor(wacc, t):.4f}" if wacc is not None else 'n/a', money(pv)])

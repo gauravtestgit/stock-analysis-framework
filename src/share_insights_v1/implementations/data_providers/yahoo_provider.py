@@ -681,6 +681,8 @@ class YahooFinanceProvider(IDataProvider):
             ebitda_row = None
         dividends_paid_row = self._first_row(cashflow, ('Cash Dividends Paid', 'Common Stock Dividend Paid'))
         share_buybacks_row = self._first_row(cashflow, ('Common Stock Payments', 'Repurchase Of Capital Stock'))
+        interest_paid_row, interest_paid_section = self._interest_paid(
+            cashflow, income_stmt, us_gaap=info.get('country') == 'United States')
 
         # Cash flows are discounted at the yield of the currency they're reported in
         risk_free_rate, risk_free_rate_source = self._get_risk_free_rate(
@@ -706,12 +708,58 @@ class YahooFinanceProvider(IDataProvider):
             country=info.get('country'),
             dividends_paid_row=dividends_paid_row,
             share_buybacks_row=share_buybacks_row,
+            interest_paid_row=interest_paid_row,
+            interest_paid_section=interest_paid_section,
             book_equity_loader=lambda: self._get_book_equity(stock, ticker, rate),
             risk_free_rate_source=risk_free_rate_source,
             forward_estimates_loader=lambda: self._get_forward_estimates(stock, ticker, rate),
             beta_price_history_loader=lambda: self._get_beta_price_history(ticker, info.get('market')),
             currency_conversion=conversion.to_dict() if conversion else None,
         )
+
+    @staticmethod
+    def _interest_paid(cashflow: Optional[pd.DataFrame], income_stmt: Optional[pd.DataFrame],
+                       us_gaap: bool = False) -> Tuple[Optional[pd.Series], Optional[str]]:
+        """(interest paid per year as positive amounts, cash flow section it's
+        reported in). IFRS lets a company report interest paid under operating
+        or financing; Yahoo names the rows accordingly:
+          'Interest Paid Cfo' / 'Interest Paid Direct' -> operating
+          'Interest Paid Cff'                           -> financing
+          'Interest Paid Supplemental Data' only        -> operating: a separate
+              disclosure is the US GAAP pattern, which requires interest
+              paid in operating cash flow
+          no row at all, US company (us_gaap)        -> operating, from the
+              income statement's interest expense (KO, MSFT)
+        Years missing from an operating figure fall back to the income
+        statement's interest expense. (None, None) when nothing is reported."""
+        has_expense = (income_stmt is not None and not income_stmt.empty
+                       and 'Interest Expense' in income_stmt.index)
+        if cashflow is None or cashflow.empty:
+            return None, None
+
+        def reported(name: str) -> Optional[pd.Series]:
+            if name not in cashflow.index:
+                return None
+            row = cashflow.loc[name]
+            return row.abs() if row.notna().any() else None
+
+        row = reported('Interest Paid Cfo')
+        if row is None:
+            row = reported('Interest Paid Direct')
+        if row is None and reported('Interest Paid Cff') is not None:
+            return reported('Interest Paid Cff'), 'financing'
+        if row is None:
+            if 'Interest Paid Supplemental Data' in cashflow.index:
+                row = cashflow.loc['Interest Paid Supplemental Data'].abs()
+            elif us_gaap and has_expense:
+                row = pd.Series(float('nan'), index=cashflow.columns)
+            else:
+                return None, None
+
+        if has_expense:
+            expense = income_stmt.loc['Interest Expense'].abs().reindex(row.index)
+            row = row.fillna(expense)
+        return row, 'operating'
 
     @staticmethod
     def _first_row(df: Optional[pd.DataFrame], keys) -> Optional[pd.Series]:
