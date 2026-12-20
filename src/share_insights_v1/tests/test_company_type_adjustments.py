@@ -118,12 +118,31 @@ def test_comparable_analyzer(results):
     results.append(check('growth not capped', growth.get('predicted_price', 0) > 3.0, f"{growth.get('predicted_price')}"))
 
 
+def test_midstream(results):
+    """Pipelines get 2.5% terminal growth; other Energy companies keep 1.5%."""
+    cfg = FinanceConfig()
+    mid = cfg.get_adjusted_parameters(sector='Energy', industry='Oil & Gas Midstream',
+                                      company_type='commodity', quality_grade='B')
+    energy = cfg.get_adjusted_parameters(sector='Energy', industry='Oil & Gas Integrated',
+                                         company_type='commodity', quality_grade='B')
+    results.append(check('midstream terminal growth 2.5%', abs(mid['terminal_growth'] - 0.025) < 1e-9,
+                         f"{mid['terminal_growth']:.3f}"))
+    results.append(check('other Energy keeps 1.5%', abs(energy['terminal_growth'] - 0.015) < 1e-9))
+    results.append(check('midstream multiples same as Energy',
+                         all(abs(mid[k] - energy[k]) < 1e-9 for k in ('max_cagr', 'ev_ebitda_multiple', 'pe_multiple',
+                                                                       'ps_multiple', 'pb_multiple'))))
+    cyc = cfg.get_adjusted_parameters(sector='Energy', industry='Oil & Gas Midstream',
+                                      company_type='cyclical', quality_grade='B')
+    results.append(check('cyclical midstream gets 2.5% - 0.5%', abs(cyc['terminal_growth'] - 0.020) < 1e-9))
+
+
 def main():
     results = []
     test_lookup(results)
     test_adjusted_parameters(results)
     test_dcf_analyzer(results)
     test_comparable_analyzer(results)
+    test_midstream(results)
     print(f"\n{sum(results)}/{len(results)} passed")
 
 
