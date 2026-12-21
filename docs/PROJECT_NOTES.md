@@ -71,8 +71,11 @@ Helpers are in `utils/currency.py`. Decisions behind it:
   `sharesOutstanding` covers only the Australian line.
 - With no rate, or prices in pence (London), DCF, Comparable and Startup
   return an error instead of a value in the wrong currency.
-- Not done: peers' multiples in `yahoo_peer_provider.py` still come straight
-  from Yahoo, so foreign peers' P/S and EV/EBITDA can be wrong.
+- Peers get the same treatment (`yahoo_peer_provider.py`): EV/EBITDA, P/S
+  and P/B are recalculated, and a peer that can't be converted keeps only
+  P/E. The screener keeps one listing per company (BABA, not BABAF too).
+- Peer selection is still raw: holding companies (Prosus, EV/EBITDA ~150x)
+  and OTC lines with odd Yahoo figures (SSNLF) can enter a peer set.
 
 ### DCF values free cash flow before interest
 

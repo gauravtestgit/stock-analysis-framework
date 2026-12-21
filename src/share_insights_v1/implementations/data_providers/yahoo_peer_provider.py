@@ -1,5 +1,5 @@
 import yfinance as yf
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Tuple
 from ...interfaces.peer_comparison_provider import PeerComparisonProvider
 from ...models.peer_comparison import PeerMetrics
 
@@ -84,11 +84,7 @@ class YahooPeerProvider(PeerComparisonProvider):
                     # to the target
                     result = yf.screen(query, count=50, sortField='intradaymarketcap', sortAsc=False)
                     quotes = result.get('quotes', []) if result else []
-                    candidates = [
-                        (q.get('symbol'), q.get('marketCap'))
-                        for q in quotes
-                        if q.get('symbol') and q.get('symbol').upper() != ticker_upper
-                    ]
+                    candidates = self._one_listing_per_company(quotes, ticker_upper)
                     if not candidates:
                         continue
 
@@ -104,6 +100,33 @@ class YahooPeerProvider(PeerComparisonProvider):
                     continue
 
         return []
+
+    @staticmethod
+    def _is_otc(quote: Dict[str, Any]) -> bool:
+        return quote.get('exchange') == 'PNK' or 'OTC' in (quote.get('fullExchangeName') or '')
+
+    @classmethod
+    def _one_listing_per_company(cls, quotes: List[Dict[str, Any]], ticker_upper: str) -> List[Tuple[str, Any]]:
+        """(symbol, market cap) for each company in the screener results, once.
+        Many companies have a second US line (BABA and BABAF, Alibaba's
+        over-the-counter ordinary shares) that would count the same company
+        twice in the peer average; the exchange listing is kept over the
+        over-the-counter one. Other listings of the target itself are dropped."""
+        def company(q):
+            return (q.get('longName') or q.get('shortName') or q.get('symbol') or '').strip().lower()
+
+        target = next((company(q) for q in quotes if (q.get('symbol') or '').upper() == ticker_upper), None)
+        chosen: Dict[str, Dict[str, Any]] = {}
+        for q in quotes:
+            symbol = q.get('symbol')
+            if not symbol or symbol.upper() == ticker_upper:
+                continue
+            name = company(q)
+            if target and name == target:
+                continue
+            if name not in chosen or (cls._is_otc(chosen[name]) and not cls._is_otc(q)):
+                chosen[name] = q
+        return [(q['symbol'], q.get('marketCap')) for q in chosen.values()]
 
     def _get_static_peers(self, ticker: str, sector: str, industry: str) -> List[str]:
         """Hardcoded peer table used only when the live screener finds nothing"""
@@ -140,13 +163,49 @@ class YahooPeerProvider(PeerComparisonProvider):
                     'profit_margin': info.get('profitMargins'),
                     'market_cap': info.get('marketCap')
                 }
-                
+                self._correct_currency(stock, ticker, info, peer_data[ticker])
+
             except Exception as e:
                 print(f"Error fetching data for {ticker}: {e}")
                 peer_data[ticker] = {}
         
         return peer_data
     
+    def _correct_currency(self, stock: yf.Ticker, ticker: str, info: Dict, peer: Dict[str, Any]) -> None:
+        """Yahoo's EV/EBITDA, P/S and P/B divide a market cap in the trading
+        currency by figures in the reporting currency when the two differ
+        (BABA: USD price, CNY revenue, so P/S ~7x too low). Recalculate them
+        the way YahooFinanceProvider does for the stock being valued; a peer
+        that can't be converted keeps only P/E, whose EPS Yahoo already gives
+        in the trading currency."""
+        conversion = self._fx._get_currency_conversion(info)
+        if conversion is None:
+            return
+        peer['currency_conversion'] = conversion.to_dict()
+        peer['ev_ebitda'] = peer['price_to_sales'] = peer['price_to_book'] = None
+        if not conversion.rate:
+            return
+        rate = conversion.rate
+        peer['ev_ebitda'] = self._fx._ev_to_ebitda(info, conversion)
+        market_cap, revenue = info.get('marketCap'), info.get('totalRevenue')
+        if market_cap and revenue and revenue > 0:
+            peer['price_to_sales'] = market_cap / (revenue * rate)
+        # Yahoo's bookValue is per ordinary share for some ADRs, so book
+        # equity comes from the balance sheet (already converted)
+        book = self._fx._get_book_equity(stock, ticker, rate)
+        if market_cap and book is not None and len(book.dropna()):
+            equity = book.dropna().iloc[0]
+            peer['price_to_book'] = market_cap / equity if equity > 0 else None
+
+    @property
+    def _fx(self):
+        """YahooFinanceProvider for its currency helpers; its exchange rates
+        are cached per class, so this costs no extra requests."""
+        if getattr(self, '_fx_provider', None) is None:
+            from .yahoo_provider import YahooFinanceProvider
+            self._fx_provider = YahooFinanceProvider()
+        return self._fx_provider
+
     def get_sector_averages(self, sector: str) -> Optional[Dict[str, float]]:
         """Get sector average metrics"""
         
