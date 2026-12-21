@@ -204,7 +204,7 @@ def _render_comparable_details(data: dict, fm: dict = None):
 
     peer_averages = data.get('peer_averages') or {}
     if peer_averages:
-        section_label("Peer Averages")
+        section_label("Peer Medians")
         multiple_fields = {'pe_ratio': 'P/E', 'price_to_sales': 'P/S', 'price_to_book': 'P/B', 'ev_ebitda': 'EV/EBITDA'}
         pct_fields = {'roe': 'ROE', 'revenue_growth': 'Revenue Growth', 'profit_margin': 'Profit Margin'}
         pairs = [(label, f"{peer_averages[key]:.2f}x") for key, label in multiple_fields.items() if key in peer_averages]

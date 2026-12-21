@@ -1,5 +1,9 @@
+import math
+import re
+from concurrent.futures import ThreadPoolExecutor
+
 import yfinance as yf
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Tuple
 from ...interfaces.peer_comparison_provider import PeerComparisonProvider
 from ...models.peer_comparison import PeerMetrics
 
@@ -57,53 +61,163 @@ class YahooPeerProvider(PeerComparisonProvider):
             return 'us'
 
     def _screen_peers(self, ticker: str, sector: str, industry: str, market_cap: float, market: str) -> List[str]:
-        """Live-query Yahoo's equity screener for same-region, same-industry peers"""
+        """Same-region peers from the target's industry, closest in size.
+
+        Industry companies come from Yahoo's screener. It can't search
+        industry names containing ' - ' (most of them: 'Software -
+        Infrastructure', 'Banks - Regional'), so those come from Yahoo's
+        industry page for US stocks, and elsewhere from the sector's
+        companies whose own industry matches. Only when the industry gives
+        fewer than MIN_PEERS is the set topped up from the sector."""
         ticker_upper = ticker.upper()
         region = self._resolve_region(ticker, market)
-        # +/-5x band around the target's own market cap so peers are a
-        # comparable size, not just the biggest names in the industry
         cap_band = (market_cap * 0.2, market_cap * 5) if market_cap and market_cap > 0 else None
 
-        for classifier_field, classifier_value in (('industry', industry), ('sector', sector)):
-            if not classifier_value:
+        candidates = self._industry_candidates(ticker_upper, sector, industry, region, market_cap, cap_band)
+        peers = self._closest_in_size(self._one_listing_per_company(candidates, ticker_upper), market_cap)
+        if len(peers) >= self.MIN_PEERS or not sector:
+            return peers
+
+        sector_quotes = self._screen(region, 'sector', sector, cap_band) + self._screen(region, 'sector', sector, None)
+        chosen = {p.upper() for p in peers}
+        extra = [c for c in self._one_listing_per_company(sector_quotes, ticker_upper)
+                 if c[0].upper() not in chosen]
+        return peers + self._closest_in_size(extra, market_cap)[:self.MIN_PEERS - len(peers)]
+
+    MIN_PEERS = 3
+    MAX_PEERS = 5
+    SIZE_BAND = 5         # preferred: within 5x of the target's market cap
+    MAX_SIZE_RATIO = 30   # never more than 30x larger or smaller
+
+    def _industry_candidates(self, ticker_upper: str, sector: str, industry: str, region: str,
+                             market_cap: float, cap_band) -> List[Dict[str, Any]]:
+        if not industry:
+            return []
+        quotes = self._screen(region, 'industry', industry, cap_band) + self._screen(region, 'industry', industry, None)
+        if quotes:
+            return quotes
+        if region == 'us':
+            return self._industry_page(industry, ticker_upper, market_cap)
+        return self._sector_companies_in_industry(region, sector, industry, cap_band)
+
+    class _Query(yf.EquityQuery):
+        """yfinance checks values against its own list, which spells some
+        industries differently from Yahoo ('Oil Gas Midstream' where Yahoo
+        wants 'Oil & Gas Midstream'), so the check is skipped and Yahoo
+        decides."""
+        def _validate_eq_operand(self, operand):
+            pass
+
+    def _screen(self, region: str, field: str, value: str, cap_band) -> List[Dict[str, Any]]:
+        """Screener quotes for region + field == value (Yahoo returns at most
+        25, largest first), optionally within a market-cap band."""
+        if not value:
+            return []
+        try:
+            filters = [self._Query('eq', ['region', region]), self._Query('eq', [field, value])]
+            if cap_band:
+                filters += [yf.EquityQuery('gt', ['intradaymarketcap', cap_band[0]]),
+                            yf.EquityQuery('lt', ['intradaymarketcap', cap_band[1]])]
+            result = yf.screen(yf.EquityQuery('and', filters), count=50,
+                               sortField='intradaymarketcap', sortAsc=False)
+            return result.get('quotes', []) if result else []
+        except Exception:
+            return []
+
+    @staticmethod
+    def _industry_slug(industry: str) -> str:
+        """'Beverages - Non-Alcoholic' -> 'beverages-non-alcoholic',
+        'Oil & Gas E&P' -> 'oil-gas-e-p' (Yahoo's industry page keys)."""
+        return '-'.join(re.sub(r'[^a-z0-9]+', ' ', industry.lower()).split())
+
+    def _industry_page(self, industry: str, ticker_upper: str, market_cap: float) -> List[Dict[str, Any]]:
+        """Up to 50 largest US companies in the industry. Market caps are
+        worked out from each one's share of the industry's market cap,
+        relative to the target's; a target too small to be listed is taken
+        as the size of the smallest listed company."""
+        try:
+            top = yf.Industry(self._industry_slug(industry)).top_companies
+        except Exception:
+            return []
+        if top is None or top.empty:
+            return []
+        weights = top['market weight']
+        index_upper = [str(i).upper() for i in top.index]
+        if ticker_upper in index_upper:
+            own = weights.iloc[index_upper.index(ticker_upper)]
+        else:
+            own = weights.min()
+        scale = market_cap / own if market_cap and own else None
+        return [{'symbol': str(sym), 'longName': row['name'],
+                 'marketCap': row['market weight'] * scale if scale else None}
+                for sym, row in top.iterrows()]
+
+    def _sector_companies_in_industry(self, region: str, sector: str, industry: str,
+                                      cap_band) -> List[Dict[str, Any]]:
+        """The sector's screener results whose own industry matches (one
+        info request each, so at most 25, in parallel)."""
+        quotes = self._screen(region, 'sector', sector, cap_band) + self._screen(region, 'sector', sector, None)
+        seen, unique = set(), []
+        for q in quotes:
+            if q.get('symbol') and q['symbol'] not in seen:
+                seen.add(q['symbol'])
+                unique.append(q)
+        unique = unique[:25]
+
+        def industry_of(q):
+            try:
+                return yf.Ticker(q['symbol']).info.get('industry')
+            except Exception:
+                return None
+
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            industries = list(pool.map(industry_of, unique))
+        return [q for q, ind in zip(unique, industries) if ind == industry]
+
+    def _closest_in_size(self, candidates: List[Tuple[str, Any]], market_cap: float) -> List[str]:
+        """Up to MAX_PEERS symbols. With the target's size known, peers within
+        5x of it are used when there are at least MIN_PEERS of them, otherwise
+        the closest within 30x (a $2B biotech says little about CSL's $90B
+        multiples); closeness is the size ratio, so a company half the size
+        counts as close as one twice the size."""
+        if not (market_cap and market_cap > 0):
+            return [s for s, _ in candidates[:self.MAX_PEERS]]
+
+        def distance(c):
+            cap = c[1]
+            return abs(math.log(cap / market_cap)) if cap and cap > 0 else float('inf')
+
+        in_band = [c for c in candidates if distance(c) <= math.log(self.SIZE_BAND)]
+        pool = (in_band if len(in_band) >= self.MIN_PEERS
+                else [c for c in candidates if distance(c) <= math.log(self.MAX_SIZE_RATIO)])
+        return [s for s, _ in sorted(pool, key=distance)[:self.MAX_PEERS]]
+
+    @staticmethod
+    def _is_otc(quote: Dict[str, Any]) -> bool:
+        return quote.get('exchange') == 'PNK' or 'OTC' in (quote.get('fullExchangeName') or '')
+
+    @classmethod
+    def _one_listing_per_company(cls, quotes: List[Dict[str, Any]], ticker_upper: str) -> List[Tuple[str, Any]]:
+        """(symbol, market cap) for each company, once, in the order given.
+        Over-the-counter lines are left out: they are often a second line of
+        a company already listed (BABAF for BABA), and Yahoo's figures for
+        them are unreliable (Samsung's SSNLF). Of two exchange listings of
+        one company the first is kept, and the target's other listings are
+        dropped."""
+        def company(q):
+            return (q.get('longName') or q.get('shortName') or q.get('symbol') or '').strip().lower()
+
+        target = next((company(q) for q in quotes if (q.get('symbol') or '').upper() == ticker_upper), None)
+        chosen: Dict[str, Dict[str, Any]] = {}
+        for q in quotes:
+            symbol = q.get('symbol')
+            if not symbol or symbol.upper() == ticker_upper or cls._is_otc(q):
                 continue
-            for use_cap_band in ([True, False] if cap_band else [False]):
-                try:
-                    filters = [
-                        yf.EquityQuery('eq', ['region', region]),
-                        yf.EquityQuery('eq', [classifier_field, classifier_value]),
-                    ]
-                    if use_cap_band:
-                        filters.append(yf.EquityQuery('gt', ['intradaymarketcap', cap_band[0]]))
-                        filters.append(yf.EquityQuery('lt', ['intradaymarketcap', cap_band[1]]))
-
-                    query = yf.EquityQuery('and', filters)
-                    # Fetch a wide candidate pool (not just top 5) - the screener sorts
-                    # by raw market cap, so without this we'd always keep the biggest
-                    # names in the band rather than the ones actually closest in size
-                    # to the target
-                    result = yf.screen(query, count=50, sortField='intradaymarketcap', sortAsc=False)
-                    quotes = result.get('quotes', []) if result else []
-                    candidates = [
-                        (q.get('symbol'), q.get('marketCap'))
-                        for q in quotes
-                        if q.get('symbol') and q.get('symbol').upper() != ticker_upper
-                    ]
-                    if not candidates:
-                        continue
-
-                    if market_cap and market_cap > 0:
-                        candidates.sort(key=lambda c: abs((c[1] or 0) - market_cap))
-
-                    peers = [symbol for symbol, _ in candidates[:5]]
-                    if peers:
-                        return peers
-                except Exception:
-                    # Invalid classifier value for the screener, network error, etc -
-                    # try the next fallback tier rather than failing the whole lookup
-                    continue
-
-        return []
+            name = company(q)
+            if (target and name == target) or name in chosen:
+                continue
+            chosen[name] = q
+        return [(q['symbol'], q.get('marketCap')) for q in chosen.values()]
 
     def _get_static_peers(self, ticker: str, sector: str, industry: str) -> List[str]:
         """Hardcoded peer table used only when the live screener finds nothing"""
@@ -140,13 +254,49 @@ class YahooPeerProvider(PeerComparisonProvider):
                     'profit_margin': info.get('profitMargins'),
                     'market_cap': info.get('marketCap')
                 }
-                
+                self._correct_currency(stock, ticker, info, peer_data[ticker])
+
             except Exception as e:
                 print(f"Error fetching data for {ticker}: {e}")
                 peer_data[ticker] = {}
         
         return peer_data
     
+    def _correct_currency(self, stock: yf.Ticker, ticker: str, info: Dict, peer: Dict[str, Any]) -> None:
+        """Yahoo's EV/EBITDA, P/S and P/B divide a market cap in the trading
+        currency by figures in the reporting currency when the two differ
+        (BABA: USD price, CNY revenue, so P/S ~7x too low). Recalculate them
+        the way YahooFinanceProvider does for the stock being valued; a peer
+        that can't be converted keeps only P/E, whose EPS Yahoo already gives
+        in the trading currency."""
+        conversion = self._fx._get_currency_conversion(info)
+        if conversion is None:
+            return
+        peer['currency_conversion'] = conversion.to_dict()
+        peer['ev_ebitda'] = peer['price_to_sales'] = peer['price_to_book'] = None
+        if not conversion.rate:
+            return
+        rate = conversion.rate
+        peer['ev_ebitda'] = self._fx._ev_to_ebitda(info, conversion)
+        market_cap, revenue = info.get('marketCap'), info.get('totalRevenue')
+        if market_cap and revenue and revenue > 0:
+            peer['price_to_sales'] = market_cap / (revenue * rate)
+        # Yahoo's bookValue is per ordinary share for some ADRs, so book
+        # equity comes from the balance sheet (already converted)
+        book = self._fx._get_book_equity(stock, ticker, rate)
+        if market_cap and book is not None and len(book.dropna()):
+            equity = book.dropna().iloc[0]
+            peer['price_to_book'] = market_cap / equity if equity > 0 else None
+
+    @property
+    def _fx(self):
+        """YahooFinanceProvider for its currency helpers; its exchange rates
+        are cached per class, so this costs no extra requests."""
+        if getattr(self, '_fx_provider', None) is None:
+            from .yahoo_provider import YahooFinanceProvider
+            self._fx_provider = YahooFinanceProvider()
+        return self._fx_provider
+
     def get_sector_averages(self, sector: str) -> Optional[Dict[str, float]]:
         """Get sector average metrics"""
         
