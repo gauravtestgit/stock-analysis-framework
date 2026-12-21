@@ -73,9 +73,23 @@ Helpers are in `utils/currency.py`. Decisions behind it:
   return an error instead of a value in the wrong currency.
 - Peers get the same treatment (`yahoo_peer_provider.py`): EV/EBITDA, P/S
   and P/B are recalculated, and a peer that can't be converted keeps only
-  P/E. The screener keeps one listing per company (BABA, not BABAF too).
-- Peer selection is still raw: holding companies (Prosus, EV/EBITDA ~150x)
-  and OTC lines with odd Yahoo figures (SSNLF) can enter a peer set.
+  P/E.
+
+### How Comparable picks peers (Live Analysis only)
+
+- Industry first. Yahoo's screener can't search industry names with " - "
+  in them (most: "Software - Infrastructure", "Banks - Diversified"), and
+  yfinance wrongly rejects some it can ("Oil & Gas Midstream"). Those come
+  from Yahoo's industry page for US stocks, and for ASX/NZX from the
+  sector's companies whose own industry matches (adds 3-5 s).
+- Over-the-counter lines are left out, one listing per company.
+- Up to 5 closest in size: within 5x when 3+ are, otherwise within 30x.
+  Topped up from the sector to 3 only when the industry is thinner.
+- 30x is a compromise: 20x lost GM for TSLA and PDD for AMZN, 50x kept
+  $2-5B biotechs as CSL.AX's peers. AAPL has no industry peer within 30x.
+- Peer values are medians, so one outlier (Prosus at 150x) doesn't move them.
+- Growth names in a peer set still lift the result: MSFT's software peers
+  (PLTR, CRWD, PANW) put its Comparable value at about 2x its price.
 
 ### DCF values free cash flow before interest
 

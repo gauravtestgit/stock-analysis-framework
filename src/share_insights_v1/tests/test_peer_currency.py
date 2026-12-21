@@ -1,6 +1,6 @@
 """Checks that peer multiples used by the Comparable analysis are in one
-currency (foreign reporters' EV/EBITDA, P/S and P/B are recalculated), and
-that the screener keeps one listing per company. No network.
+currency: foreign reporters' EV/EBITDA, P/S and P/B are recalculated.
+Peer selection is checked in test_peer_selection. No network.
 
 Run: python -m src.share_insights_v1.tests.test_peer_currency
 """
@@ -58,10 +58,6 @@ def _metrics(provider, tickers):
         return provider.get_peer_metrics(tickers)
 
 
-def _quote(symbol, name, exchange='NMS', full='NasdaqGS', cap=1e9):
-    return {'symbol': symbol, 'longName': name, 'exchange': exchange, 'fullExchangeName': full, 'marketCap': cap}
-
-
 def main():
     r = []
 
@@ -96,30 +92,6 @@ def main():
     r.append(check('no balance sheet -> no P/B', m['BABA']['price_to_book'] is None and m['BABA']['price_to_sales'] > 1))
     m = _metrics(_provider(book_equity=-5e9), ['BABA'])
     r.append(check('negative book equity -> no P/B', m['BABA']['price_to_book'] is None))
-
-    # 5. One listing per company: exchange listing kept over OTC
-    one = ypp.YahooPeerProvider._one_listing_per_company
-    quotes = [
-        _quote('AMZN', 'Amazon.com, Inc.', cap=2858e9),
-        _quote('BABAF', 'Alibaba Group Holding Limited', 'PNK', 'OTC Markets OTCPK', 207e9),
-        _quote('BABA', 'Alibaba Group Holding Limited', 'NYQ', 'NYSE', 208e9),
-        _quote('PROSF', 'Prosus N.V.', 'PNK', 'OTC Markets OTCPK', 72.5e9),
-        _quote('PROSY', 'Prosus N.V.', 'PNK', 'OTC Markets OTCPK', 72.1e9),
-        _quote('DASH', 'DoorDash, Inc.', cap=75e9),
-    ]
-    symbols = [s for s, _ in one(quotes, 'AMZN')]
-    r.append(check('BABA kept, BABAF dropped', 'BABA' in symbols and 'BABAF' not in symbols, str(symbols)))
-    r.append(check('two OTC lines -> first kept', symbols.count('PROSF') + symbols.count('PROSY') == 1))
-    r.append(check('target excluded', 'AMZN' not in symbols))
-    r.append(check('other peers kept', 'DASH' in symbols and len(symbols) == 3))
-    symbols = [s for s, _ in one(quotes, 'BABA')]
-    r.append(check("target's other listing (BABAF for BABA) excluded", 'BABAF' not in symbols and 'BABA' not in symbols))
-
-    # 6. Screener returns one listing per company, closest in size first
-    provider = ypp.YahooPeerProvider()
-    with mock.patch.object(ypp.yf, 'screen', return_value={'quotes': quotes}):
-        peers = provider._screen_peers('AMZN', 'Consumer Cyclical', 'Internet Retail', 2858e9, 'us_market')
-    r.append(check('screener peers deduplicated', 'BABAF' not in peers and 'BABA' in peers, str(peers)))
 
     print(f"\n{sum(r)}/{len(r)} passed")
     return all(r)

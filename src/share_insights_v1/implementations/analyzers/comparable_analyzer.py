@@ -1,3 +1,4 @@
+import statistics
 from typing import Dict, Any, Optional, List, Tuple
 from ...interfaces.analyzer import IAnalyzer
 from ...interfaces.peer_comparison_provider import PeerComparisonProvider
@@ -234,7 +235,9 @@ class ComparableAnalyzer(IAnalyzer):
     }
 
     def _average_peer_metrics(self, peer_metrics: Dict[str, Dict[str, Any]]) -> Dict[str, float]:
-        """Calculate average metrics across peers (uses YahooPeerProvider's field names)"""
+        """Typical value of each metric across peers: the median, so one
+        outlier (a holding company at 150x EBITDA) doesn't move it
+        (uses YahooPeerProvider's field names)"""
         averages = {}
         fields = ['pe_ratio', 'ev_ebitda', 'price_to_sales', 'price_to_book', 'roe', 'revenue_growth', 'profit_margin']
 
@@ -244,7 +247,7 @@ class ComparableAnalyzer(IAnalyzer):
             if bounds:
                 values = [v for v in values if bounds[0] <= v <= bounds[1]]
             if values:
-                averages[field] = sum(values) / len(values)
+                averages[field] = statistics.median(values)
 
         return averages
 
