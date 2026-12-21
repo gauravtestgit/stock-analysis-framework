@@ -184,9 +184,14 @@ def _dcf_sections(result: Dict) -> List[Section]:
         if dc.get('base_ebitda') is not None and dc.get('ebitda_cagr') is not None:
             detail = f" (latest {money(dc['base_ebitda'])}, {pct(dc['ebitda_cagr'])} a year)"
         reported = dc.get('ev_ebitda_multiple')
+        basis = dc.get('ev_ebitda_multiple_basis')
         mult_note = ''
-        if reported is not None and mult is not None and abs(reported - mult) > 1e-6:
-            mult_note = f"; reported {reported:.1f}× is outside 0–25×, so the sector multiple is used"
+        if basis == 'capped' and reported is not None:
+            mult_note = f"; reported {reported:.1f}× capped at {mult:.0f}×"
+        elif reported is not None and mult is not None and abs(reported - mult) > 1e-6:
+            # older stored runs replaced a multiple above 25x with the sector's
+            mult_note = (f"; reported {reported:.1f}× is above 25×, so the sector multiple is used"
+                         if reported > 0 else "; no usable reported multiple, so the sector multiple is used")
         s.rows.append(('Exit multiple', f"EBITDA {money(ebitda_n)}{detail} × {mult:.1f}×{mult_note}", money(tv_mult)))
     else:
         s.rows.append(('Exit multiple', f"not used: final-year EBITDA {money(ebitda_n)} is not positive", '—'))
@@ -207,6 +212,19 @@ def _dcf_sections(result: Dict) -> List[Section]:
     ratio = dc.get('terminal_ratio')
     if ratio is not None:
         s.note = f"{pct(ratio, 0)} of enterprise value comes from the terminal value (before any cap)."
+    gap = dc.get('terminal_method_gap') or {}
+    if gap.get('ratio'):
+        s.rows.append(('Methods compared', f"exit {money(tv_mult)} ÷ perpetuity {money(tv_pg)}; the exit value "
+                                           f"assumes {pct(gap.get('implied_growth'), 1)} growth forever "
+                                           f"vs {pct(tg, 1)} in the perpetuity method",
+                       f"{gap['ratio']:.1f}×"))
+        if gap.get('flag'):
+            side = ('The exit multiple implies much faster growth than the perpetuity method'
+                    if gap['flag'] == 'exit_high' else
+                    'The exit multiple implies much slower growth than the perpetuity method')
+            warning = (f"⚠️ The two methods disagree ({gap['ratio']:.1f}×). {side}, so the average hides "
+                       f"an uncertain value; confidence is lowered one step.")
+            s.note = f"{warning} {s.note or ''}".strip()
     sections.append(s)
 
     # 4. Value per share

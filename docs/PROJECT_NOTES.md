@@ -109,6 +109,30 @@ minus capex) when interest paid sits inside operating cash flow. Before
 - QAN.AX falls when its FCF turns slightly positive: the engine then averages
   in a tiny perpetuity value instead of using the exit multiple alone.
 
+### Exit multiple vs perpetuity value
+
+- A stock's own EV/EBITDA above 25x is capped at 25x. Until 2026-12-22 it
+  was replaced by the sector default (COST: 31x became 12x, while KO at
+  24.6x kept its own).
+- The workings compare the two terminal values and show the growth forever
+  the exit value implies. When the exit value is over 2x the perpetuity value
+  or under 0.5x, they warn and lower the DCF confidence one step. Values and
+  ratings don't change; confidence only feeds the risk level.
+- In a 37-stock test (2026-12-22), 12 were over 2x and 2 under 0.5x. The usual
+  cause is heavy investment (FCF ~36% of EBITDA vs ~63% elsewhere), where the
+  perpetuity value is probably too low, plus today's multiple being applied
+  in year 5, which ties the exit value to the current price.
+- Not built: blending the stock's multiple with its industry's.
+
+### Leases stay in debt (decided 2026-12-22)
+
+US GAAP operating leases are in Yahoo's debt although rent is already out of
+free cash flow. Taking them out of debt, WACC and the exit multiple together
+moved US values at most +6% (AMZN, ULTA, SBUX, YUMC) with no rating changes;
+most IFRS (ASX/NZX) leases belong in debt anyway. Yahoo doesn't split
+operating from finance leases, so it was left. Revisit if the perpetuity
+method is used on its own (YUMC +17% there).
+
 ## Parked work (wait for the owner's go-ahead)
 
 ### DCF growth path (parked 2026-12-16)

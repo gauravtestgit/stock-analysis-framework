@@ -8,6 +8,11 @@ from ....utils.debug_printer import debug_print
 from ....config.config import FinanceConfig
 from ....models.dcf_inputs import DCFInputs
 
+def lower_confidence(level: str) -> str:
+    """One step down: High -> Medium -> Low."""
+    return {'High': 'Medium', 'Medium': 'Low'}.get(level, level)
+
+
 class DCFEngine:
     """Main DCF calculation engine orchestrating all components"""
     
@@ -92,7 +97,7 @@ class DCFEngine:
             )
             
             # 10. Determine confidence based on adjustments
-            confidence = self._calculate_confidence(terminal_caps)
+            confidence = self._calculate_confidence(terminal_caps, terminal_data.get('method_gap'))
             
             # 11. Compile results
             return self._compile_results(
@@ -176,15 +181,16 @@ class DCFEngine:
             'risk_discount': risk_discount
         }
     
-    def _calculate_confidence(self, terminal_caps: Dict) -> str:
-        """Calculate confidence based on terminal value dominance"""
-        # Terminal value dominance
+    def _calculate_confidence(self, terminal_caps: Dict, gap: Dict = None) -> str:
+        """Confidence from terminal value dominance, one step lower when the
+        two terminal methods disagree (see terminal_calculator.method_gap)"""
         if terminal_caps['original_ratio'] > 0.90:
-            return "Low"
+            level = "Low"
         elif terminal_caps['original_ratio'] > 0.80:
-            return "Medium"
+            level = "Medium"
         else:
-            return "High"
+            level = "High"
+        return lower_confidence(level) if (gap or {}).get('flag') else level
     
     def _compile_results(self, ticker_symbol: str, inputs: DCFInputs, wacc_data: Dict,
                         fcf_cagr: float, ebitda_cagr: float, fcf_future: float,
@@ -218,6 +224,8 @@ class DCFEngine:
             'forward_guidance': forward_guidance or {},
             'ev_ebitda_multiple': inputs.ev_to_ebitda if inputs.ev_to_ebitda is not None else self.config.default_ev_ebitda_multiple,
             'ev_ebitda_multiple_used': terminal_data.get('ev_ebitda_multiple_used', self.config.default_ev_ebitda_multiple),
+            'ev_ebitda_multiple_basis': terminal_data.get('ev_ebitda_multiple_basis'),
+            'terminal_method_gap': terminal_data.get('method_gap') or {},
             'fcf_cagr': fcf_cagr,
             'ebitda_cagr': ebitda_cagr,
             'fcf_future': fcf_future,

@@ -3,6 +3,34 @@ from typing import Dict, Optional
 from ....utils.debug_printer import debug_print
 from ....config.config import FinanceConfig
 
+# A stock's own EV/EBITDA above this is capped here rather than replaced by
+# the sector default: replacing it meant 25.1x became 12x (COST, at 31x,
+# lost over half its exit value) while KO at 24.6x kept its own
+MAX_EXIT_MULTIPLE = 25.0
+
+# The two terminal methods are flagged as disagreeing when the exit value is
+# more than this multiple of the perpetuity value, or less than its inverse
+METHOD_GAP_LIMIT = 2.0
+
+
+def implied_perpetual_growth(terminal_value: float, fcf_future: float, wacc: float) -> float:
+    """The growth rate forever that makes the perpetuity formula give
+    terminal_value: solves TV = FCF x (1 + g) / (WACC - g) for g."""
+    return (terminal_value * wacc - fcf_future) / (terminal_value + fcf_future)
+
+
+def method_gap(perpetuity_value: float, multiple_value: float, fcf_future: float, wacc: float) -> Dict:
+    """How far apart the two terminal values are: their ratio, the growth
+    forever the exit value implies, and whether the gap is flagged. Empty
+    when either value isn't positive (only one method is then used)."""
+    if not (perpetuity_value and perpetuity_value > 0 and multiple_value and multiple_value > 0):
+        return {}
+    ratio = multiple_value / perpetuity_value
+    flag = 'exit_high' if ratio > METHOD_GAP_LIMIT else 'exit_low' if ratio < 1 / METHOD_GAP_LIMIT else None
+    return {'ratio': ratio, 'implied_growth': implied_perpetual_growth(multiple_value, fcf_future, wacc),
+            'flag': flag}
+
+
 class TerminalCalculator:
     """Handles terminal value calculations with dominance checks"""
     
@@ -25,7 +53,9 @@ class TerminalCalculator:
             'terminal_value_ebitda_multiple': multiple_value,
             'average_terminal_value': average_value,
             'ev_ebitda_multiple_used': self._get_ebitda_multiple_used(ev_to_ebitda),
+            'ev_ebitda_multiple_basis': self._multiple_basis(ev_to_ebitda),
             'terminal_growth_used': self._terminal_growth(wacc),
+            'method_gap': method_gap(perpetuity_value, multiple_value, fcf_future, wacc),
         }
 
     def _terminal_growth(self, wacc: float) -> float:
@@ -115,10 +145,16 @@ class TerminalCalculator:
     
     def _get_ebitda_multiple_used(self, ev_to_ebitda: Optional[float]) -> float:
         """Get the actual EV/EBITDA multiple used in calculations"""
-        if ev_to_ebitda is None or ev_to_ebitda <= 0 or ev_to_ebitda > 25:
+        if ev_to_ebitda is None or ev_to_ebitda <= 0:
             return self.config.default_ev_ebitda_multiple
-        else:
-            return ev_to_ebitda
+        return min(ev_to_ebitda, MAX_EXIT_MULTIPLE)
+
+    @staticmethod
+    def _multiple_basis(ev_to_ebitda: Optional[float]) -> str:
+        """'reported', 'capped' (above MAX_EXIT_MULTIPLE) or 'default' (none usable)."""
+        if ev_to_ebitda is None or ev_to_ebitda <= 0:
+            return 'default'
+        return 'capped' if ev_to_ebitda > MAX_EXIT_MULTIPLE else 'reported'
 
     def _ebitda_multiple_method(self, ev_to_ebitda: Optional[float], ebitda_future: float) -> float:
         """Calculate terminal value using EBITDA multiple"""

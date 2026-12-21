@@ -121,9 +121,10 @@ def main():
     r.append(check('vs current price', rows['vs current price'][1] == f"{'+' if upside >= 0 else ''}{w.pct(upside, 1)}"))
     r.append(check('settings line', w.settings_line(_result(dc)).startswith('Settings for Technology / Software (quality B)')))
 
-    # Reported multiple out of range -> the sector multiple, explained
+    # Reported multiple above 25x -> capped at 25x, explained
     rows = _rows(w.build_workings(_result(_run_engine(_company(ev_ebitda=40.0)))))
-    r.append(check('out-of-range multiple explained', 'outside 0–25×' in rows['Exit multiple'][0]))
+    r.append(check('multiple above 25x capped and explained', 'reported 40.0× capped at 25×' in rows['Exit multiple'][0]
+                   and '× 25.0×' in rows['Exit multiple'][0]))
 
     # Terminal value cap applied
     dc_cap = _run_engine(_company(), max_terminal_value_ratio=0.5)

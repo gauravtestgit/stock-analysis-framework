@@ -5,6 +5,7 @@ from ...models.company import CompanyType
 from ...models.dcf_inputs import DCFInputs
 from ..calculators import dcf_yf_new as dcf_yf
 from ..calculators.residual_income import uses_residual_income, value_equity as residual_income_value
+from ..calculators.dcf_calculator.dcf_engine import lower_confidence
 from ...config.config import FinanceConfig, COST_OF_EQUITY_MARKET_RETURN, other_cost_of_equity_method
 from ...utils.currency import unconverted_reason
 from ...utils.debug_printer import debug_print
@@ -241,6 +242,11 @@ class DCFAnalyzer(IAnalyzer):
                 'max_terminal_value_ratio': f"{cfg.max_terminal_value_ratio:.0%}",
             }
 
+        confidence = 'High' if getattr(company_type, 'value', company_type) == CompanyType.MATURE_PROFITABLE.value else 'Medium'
+        # One step lower when the perpetuity and exit-multiple values disagree
+        if ((dcf_calcuations or {}).get('terminal_method_gap') or {}).get('flag'):
+            confidence = lower_confidence(confidence)
+
         return {
             'method': 'Residual Income Valuation' if residual_income else 'DCF Analysis',
             'applicable': True,
@@ -248,7 +254,7 @@ class DCFAnalyzer(IAnalyzer):
             'current_price': current_price,
             'upside_downside_pct': upside_downside,
             'total_equity_value': equity_value,
-            'confidence': 'High' if getattr(company_type, 'value', company_type) == CompanyType.MATURE_PROFITABLE.value else 'Medium',
+            'confidence': confidence,
             'valuation': 'Undervalued' if upside_downside > 20 else 'Overvalued' if upside_downside < -20 else 'Fair Value',
             'recommendation': recommendation,
             'dcf_calculations': dcf_calcuations,
