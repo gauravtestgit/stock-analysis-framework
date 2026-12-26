@@ -109,6 +109,20 @@ minus capex) when interest paid sits inside operating cash flow. Before
 - QAN.AX falls when its FCF turns slightly positive: the engine then averages
   in a tiny perpetuity value instead of using the exit multiple alone.
 
+### Mean-reversion bands (Technical tab, display only)
+
+- `get_price_data` fetches 5 years once. `price_history` is still the last
+  year, so the 52-week range, volatility and other indicators are unchanged.
+- What's tested is the distance from the 200-day average, ln(price / average),
+  not the price itself. Bands sit at the stock's typical distance ±1σ and ±2σ,
+  so a stock that usually trades above its average isn't called stretched.
+- The record counts stretches (|z| ≥ 1.5) that got back within 0.5σ inside
+  60 trading days. It needs 5 stretches to give a verdict, and σ comes from the
+  whole period, so it describes past behaviour; it isn't a backtest.
+- Live check (2026-12-27): KO, CBA.AX, BHP.AX and AAPL strong (half-life of the
+  gap 40–47 days); YUMC and FPH.NZ weak. Stocks with under ~2 years of prices
+  get a message instead.
+
 ## Parked work (wait for the owner's go-ahead)
 
 ### DCF growth path (parked 2026-12-16)

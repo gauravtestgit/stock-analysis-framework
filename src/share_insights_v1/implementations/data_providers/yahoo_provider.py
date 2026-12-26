@@ -19,6 +19,9 @@ logging.getLogger('yfinance').setLevel(logging.CRITICAL)
 logging.getLogger('urllib3').setLevel(logging.CRITICAL)
 logging.getLogger('peewee').setLevel(logging.CRITICAL)
 
+# get_price_data's long history, for the mean-reversion bands
+LONG_PRICE_HISTORY = '5y'
+
 # Yahoo tags dual-class shares' news under only one of the two symbols
 # (confirmed: GOOGL's news all comes back tagged 'GOOG', never 'GOOGL').
 _DUAL_CLASS_TICKERS = {
@@ -407,8 +410,13 @@ class YahooFinanceProvider(IDataProvider):
         try:
             rate_tracker.track_request(ticker)
             stock = yf.Ticker(ticker)
-            hist = stock.history(period="1y")
-            
+            # One fetch for both: five years for the mean-reversion bands, and
+            # the last year, which every other indicator (52-week range,
+            # volatility, support and resistance) is based on.
+            long_hist = stock.history(period=LONG_PRICE_HISTORY)
+            hist = (long_hist[long_hist.index > long_hist.index[-1] - pd.DateOffset(years=1)]
+                    if not long_hist.empty else long_hist)
+
             # Get last 30 days for chart
             from datetime import datetime, timedelta
             end_date = datetime.now()
@@ -424,6 +432,7 @@ class YahooFinanceProvider(IDataProvider):
             
             return {
                 'price_history': hist,
+                'long_price_history': long_hist,
                 'current_price': hist['Close'].iloc[-1] if not hist.empty else None,
                 'volume': hist['Volume'].iloc[-1] if not hist.empty else None,
                 'chart_data': chart_data
