@@ -20,9 +20,6 @@ logging.getLogger('yfinance').setLevel(logging.CRITICAL)
 logging.getLogger('urllib3').setLevel(logging.CRITICAL)
 logging.getLogger('peewee').setLevel(logging.CRITICAL)
 
-# Prices for the P/E history; the statements only reach back about four years
-PE_PRICE_HISTORY = '5y'
-
 # Yahoo tags dual-class shares' news under only one of the two symbols
 # (confirmed: GOOGL's news all comes back tagged 'GOOG', never 'GOOGL').
 _DUAL_CLASS_TICKERS = {
@@ -660,6 +657,9 @@ class YahooFinanceProvider(IDataProvider):
             'cashflow': cashflow if cashflow is not None else pd.DataFrame(),
         }
 
+    # Prices for the P/E history; the statements only reach back about four years
+    _PE_PRICE_HISTORY = '5y'
+
     def get_pe_history(self, ticker: str) -> Dict[str, Any]:
         try:
             rate_tracker.track_request(ticker)
@@ -667,7 +667,7 @@ class YahooFinanceProvider(IDataProvider):
             info = stock.info
             income = stock.income_stmt
             balance_sheet = stock.balance_sheet
-            close = stock.history(period=PE_PRICE_HISTORY)['Close']
+            close = stock.history(period=self._PE_PRICE_HISTORY)['Close']
         except Exception as e:
             rate_tracker.check_rate_limit_error(str(e), ticker)
             return {'error': str(e)}
