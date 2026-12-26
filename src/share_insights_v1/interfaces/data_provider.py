@@ -60,6 +60,12 @@ class IDataProvider(ABC):
         """Latest available price (live if trading, else last close), or None."""
         pass
 
+    def get_pe_history(self, ticker: str) -> Dict[str, Any]:
+        """Weekly P/E over the years the provider has annual results for, in
+        the trading currency (see utils/pe_history.build_pe_history for the
+        keys). Not abstract: providers without the data return an error."""
+        return {'error': 'P/E history is not available from this data provider'}
+
     @abstractmethod
     def get_annual_statements(self, symbol: str) -> Dict[str, pd.DataFrame]:
         """{'income_statement': df, 'cashflow': df} - annual statements with

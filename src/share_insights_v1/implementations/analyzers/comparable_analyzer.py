@@ -1,6 +1,7 @@
 import statistics
 from typing import Dict, Any, Optional, List, Tuple
 from ...interfaces.analyzer import IAnalyzer
+from ...interfaces.data_provider import IDataProvider
 from ...interfaces.peer_comparison_provider import PeerComparisonProvider
 from ...models.company import CompanyType
 from ...config.config import FinanceConfig
@@ -11,7 +12,8 @@ class ComparableAnalyzer(IAnalyzer):
     """Comparable company analysis using sector-target multiples plus live peer data"""
 
     def __init__(self, config: Optional[FinanceConfig] = None, peer_provider: Optional[PeerComparisonProvider] = None,
-                 use_peer_comparison: bool = True):
+                 use_peer_comparison: bool = True, history_provider: Optional[IDataProvider] = None,
+                 use_pe_history: bool = True):
         self.config = config if config is not None else FinanceConfig()
         # Reuses the shared peer-data abstraction instead of hand-rolling yfinance
         # calls here; defaults to the real provider but is injectable for tests
@@ -22,6 +24,10 @@ class ComparableAnalyzer(IAnalyzer):
         # Off, this analyzer falls back to the config-only multiples it always
         # had before live peer comparison existed (see _get_peer_data/_blend_multiples).
         self.use_peer_comparison = use_peer_comparison
+        # The stock's own P/E over the last few years (display only, not part
+        # of the fair value). Three more Yahoo calls, so batch runs skip it.
+        self.use_pe_history = use_pe_history
+        self._history_provider = history_provider
 
     def analyze(self, ticker: str, data: Dict[str, Any]) -> Dict[str, Any]:
         """Perform comparable company analysis"""
@@ -162,6 +168,7 @@ class ComparableAnalyzer(IAnalyzer):
                 'relative_position': relative_position,
                 'peer_insights': peer_insights,
                 'currency_conversion': metrics.get('currency_conversion'),
+                'pe_history': self._get_pe_history(ticker) if self.use_pe_history else None,
                 'parameters_used': {
                     'pe_multiple': f"{target_multiples['pe']:.1f}x",
                     'ps_multiple': f"{target_multiples['ps']:.1f}x",
@@ -173,6 +180,17 @@ class ComparableAnalyzer(IAnalyzer):
 
             return result
 
+        except Exception as e:
+            return {'error': str(e)}
+
+    def _get_pe_history(self, ticker: str) -> Dict[str, Any]:
+        """The provider's P/E history; a failure here stays in this entry
+        rather than failing the valuation."""
+        try:
+            if self._history_provider is None:
+                from ...implementations.data_providers.yahoo_provider import YahooFinanceProvider
+                self._history_provider = YahooFinanceProvider()
+            return self._history_provider.get_pe_history(ticker)
         except Exception as e:
             return {'error': str(e)}
 

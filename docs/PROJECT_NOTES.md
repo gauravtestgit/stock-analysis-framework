@@ -91,6 +91,21 @@ Helpers are in `utils/currency.py`. Decisions behind it:
 - Growth names in a peer set still lift the result: MSFT's software peers
   (PLTR, CRWD, PANW) put its Comparable value at about 2x its price.
 
+### P/E vs its own history (Comparable, Live Analysis only)
+
+Display only; batch runs skip it (`use_pe_history=False`).
+- Yahoo's statements have no EPS row and only about 4 fiscal years. EPS is
+  net income to common over the year-end share count (already split-adjusted),
+  then Yahoo's trailing EPS from the latest quarter, so today's P/E matches
+  Yahoo's. Annual EPS alone was up to a year stale (NVDA: 4.94 vs 9.31).
+- Balance-sheet counts are ordinary shares, so they're scaled to the count
+  behind the market cap when the two differ by more than 0.8-1.25x: ADRs that
+  report in USD (BP 6 shares, HSBC and TSM 5) and BRK-B (A shares).
+- P/E above 100x counts like a loss. A range needs 2 years of usable weeks:
+  BP, with near-zero 2024-25 earnings, gets none.
+- Growth stocks look cheap against their own past (NVDA median 46x, today
+  15x), because the past multiples came from faster growth.
+
 ### DCF values free cash flow before interest
 
 Free cash flow is discounted at WACC and net debt is subtracted, so the DCF

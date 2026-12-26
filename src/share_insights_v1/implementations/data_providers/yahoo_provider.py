@@ -9,7 +9,8 @@ from ...interfaces.data_provider import IDataProvider
 from ...models.financial_metrics import FinancialMetrics
 from ...models.dcf_inputs import DCFInputs, ForwardEstimates, AnalystEstimate, BenchmarkPriceHistory
 from ...utils.rate_limit_tracker import rate_tracker
-from ...utils.currency import MINOR_UNITS, CurrencyConversion, convert_statement
+from ...utils.currency import MINOR_UNITS, CurrencyConversion, convert_statement, unconverted_reason
+from ...utils.pe_history import annual_eps, build_pe_history, with_trailing_eps
 from ...utils.debug_printer import debug_print
 from ...utils.income_stmt_helpers import REVENUE_KEYS, get_ebitda_row
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -18,6 +19,9 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 logging.getLogger('yfinance').setLevel(logging.CRITICAL)
 logging.getLogger('urllib3').setLevel(logging.CRITICAL)
 logging.getLogger('peewee').setLevel(logging.CRITICAL)
+
+# Prices for the P/E history; the statements only reach back about four years
+PE_PRICE_HISTORY = '5y'
 
 # Yahoo tags dual-class shares' news under only one of the two symbols
 # (confirmed: GOOGL's news all comes back tagged 'GOOG', never 'GOOGL').
@@ -655,6 +659,50 @@ class YahooFinanceProvider(IDataProvider):
             'income_statement': income if income is not None else pd.DataFrame(),
             'cashflow': cashflow if cashflow is not None else pd.DataFrame(),
         }
+
+    def get_pe_history(self, ticker: str) -> Dict[str, Any]:
+        try:
+            rate_tracker.track_request(ticker)
+            stock = yf.Ticker(ticker)
+            info = stock.info
+            income = stock.income_stmt
+            balance_sheet = stock.balance_sheet
+            close = stock.history(period=PE_PRICE_HISTORY)['Close']
+        except Exception as e:
+            rate_tracker.check_rate_limit_error(str(e), ticker)
+            return {'error': str(e)}
+
+        conversion = self._get_currency_conversion(info)
+        problem = unconverted_reason(conversion.to_dict() if conversion else None)
+        if problem:
+            return {'error': problem}
+        rate = conversion.rate if conversion else 1.0
+        net_income = self._first_row(income, ('Net Income Common Stockholders', 'Net Income'))
+        shares = self._first_row(balance_sheet, ('Ordinary Shares Number', 'Share Issued'))
+        points = annual_eps(net_income, shares, rate, self._traded_units_per_share(info, shares))
+        # Yahoo's trailing EPS is already in the trading currency
+        quarter = info.get('mostRecentQuarter')
+        points = with_trailing_eps(points, pd.Timestamp(quarter, unit='s') if quarter else None,
+                                   info.get('trailingEps'))
+        return build_pe_history(close, points)
+
+    @staticmethod
+    def _traded_units_per_share(info: Dict, shares: Optional[pd.Series]) -> float:
+        """Balance-sheet shares → the unit the price is for. Yahoo counts
+        ordinary shares while an ADR's price covers several (BP: 6, TSM: 5,
+        JD: 2) and BRK-B's balance sheet counts A shares, so the counts are
+        scaled to the share count behind the market cap. Within 0.8-1.25 of it
+        they're left alone, so buybacks since the year end don't move them."""
+        if shares is None or shares.dropna().empty:
+            return 1.0
+        latest = float(shares.dropna().iloc[0])
+        price = info.get('currentPrice') or info.get('regularMarketPrice')
+        traded = (info.get('marketCap') / price if info.get('marketCap') and price
+                  else info.get('impliedSharesOutstanding'))
+        if not traded or latest <= 0:
+            return 1.0
+        ratio = traded / latest
+        return 1.0 if 0.8 <= ratio <= 1.25 else ratio
 
     def get_dcf_inputs(self, ticker: str) -> DCFInputs:
         stock = yf.Ticker(ticker)
