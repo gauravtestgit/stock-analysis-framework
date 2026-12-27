@@ -3,6 +3,7 @@ import pandas as pd
 import numpy as np
 from ...interfaces.analyzer import IAnalyzer
 from ...models.company import CompanyType
+from ...utils.mean_reversion import analyze_mean_reversion
 import pandas_ta as pd_ta
 
 class TechnicalAnalyzer(IAnalyzer):
@@ -274,12 +275,26 @@ class TechnicalAnalyzer(IAnalyzer):
                 'chart_data': chart_data,
                 'price_30d_high': price_30d_high,
                 'price_30d_low': price_30d_low,
-                'price_30d_fluctuation': price_30d_fluctuation
+                'price_30d_fluctuation': price_30d_fluctuation,
+                # Display only: not part of the signals or the recommendation
+                'mean_reversion': self._mean_reversion(price_data.get('long_price_history'), hist),
             }
             
         except Exception as e:
             return {'error': str(e)}
     
+    @staticmethod
+    def _mean_reversion(long_hist, hist: pd.DataFrame) -> Dict[str, Any]:
+        """Mean-reversion bands from the provider's five years of closes when
+        it sent them, otherwise the year every other indicator uses. A failure
+        here is reported in its own result rather than failing the analysis."""
+        try:
+            if long_hist is not None and not long_hist.empty and 'Close' in long_hist:
+                return analyze_mean_reversion(long_hist['Close'])
+            return analyze_mean_reversion(hist['Close'])
+        except Exception as e:
+            return {'error': str(e)}
+
     def _slope_direction(self, ma_series: pd.Series, lookback: int, threshold_pct: float) -> str:
         """Direction a moving-average series has moved over its last `lookback` bars -
         'up'/'down' if the change exceeds threshold_pct, 'flat' otherwise, or None when

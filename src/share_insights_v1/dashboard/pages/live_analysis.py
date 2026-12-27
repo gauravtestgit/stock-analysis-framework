@@ -358,6 +358,10 @@ def _render_technical_details(data: dict, ticker: str, fm: dict):
                     (f"Price @ RSI {rsi_target_high:.0f}", f"${projection['price_high']:.2f}"),
                 ], cols=2)
 
+    mean_reversion = data.get('mean_reversion')
+    if mean_reversion:
+        _render_mean_reversion(mean_reversion, ticker)
+
     if ticker:
         try:
             hist = get_data_provider().get_price_history(ticker, period="2y")
@@ -460,6 +464,78 @@ def _render_technical_details(data: dict, ticker: str, fm: dict):
             # an unclassified flat list rather than erroring.
             for item in details:
                 st.markdown(f"- {item}")
+
+
+_VERDICT_ICON = {'Strong': '🟢', 'Moderate': '🟡', 'Weak': '🔴'}
+
+
+def _render_mean_reversion(mr: dict, ticker: str):
+    """Price against its 200-day average with bands at the stock's typical
+    distance ±1σ and ±2σ, and how often past stretches closed
+    (utils/mean_reversion.py)."""
+    section_label("Mean Reversion (200-day average)")
+    if mr.get('error'):
+        st.caption(f"Not available: {mr['error']}")
+        return
+
+    z = mr.get('z_score') or 0
+    bands = mr.get('bands') or {}
+    episodes = mr.get('episodes') or {}
+    thresholds = episodes.get('thresholds') or {}
+    total, reverted = episodes.get('total', 0), episodes.get('reverted', 0)
+    half_life = mr.get('half_life_days')
+    median_days = episodes.get('median_days_to_revert')
+    if abs(z) >= 2:
+        stretch = "very stretched " + ("below" if z < 0 else "above")
+    elif abs(z) >= 1:
+        stretch = "stretched " + ("below" if z < 0 else "above")
+    else:
+        stretch = "within its usual range"
+
+    render_kv_table([
+        ("Price vs 200-day avg", f"{mr['distance_pct'] * 100:+.1f}%"),
+        ("Typical distance", f"{mr['typical_distance_pct'] * 100:+.1f}%"),
+        ("Z-score", f"{z:+.2f} ({stretch})"),
+        # Two $ in one cell would be read as LaTeX, so both are escaped
+        ("Usual range (±1σ)", f"\\${bands.get('lower_1', 0):.2f} – \\${bands.get('upper_1', 0):.2f}"),
+        ("Gap half-life", f"{half_life:.0f} trading days" if half_life else "No pull back"),
+        ("Stretches that closed", f"{reverted} of {total}" + (f" (median {median_days:.0f} days)" if median_days else "")),
+        ("Reversion record", f"{_VERDICT_ICON.get(mr.get('verdict'), '⚪')} {mr.get('verdict', 'N/A')}"),
+        ("History used", f"{mr.get('years', 0):.1f} years"),
+    ], cols=2)
+
+    def _side(label, side):
+        s = episodes.get(side) or {}
+        ret = s.get('median_forward_return')
+        after = f", median {ret * 100:+.1f}% after {thresholds.get('horizon_days', 60)} days" if ret is not None else ""
+        return f"{label}: {s.get('reverted', 0)} of {s.get('count', 0)} closed{after}"
+
+    st.caption(
+        f"A stretch starts when the z-score reaches ±{thresholds.get('stretched_z', 1.5)} and closes when it's back "
+        f"within ±{thresholds.get('reverted_z', 0.5)} inside {thresholds.get('horizon_days', 60)} trading days. "
+        f"{_side('Below', 'below')}. {_side('Above', 'above')}. "
+        "The typical distance and σ come from the whole period, so past stretches are judged with hindsight. "
+        "Display only: not part of the technical signals."
+    )
+
+    chart = mr.get('chart') or {}
+    if not chart.get('dates'):
+        return
+    import plotly.graph_objects as go
+
+    dates = chart['dates']
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=dates, y=chart['upper_2'], name='+2σ', line=dict(color='rgba(220,53,69,0.5)', width=1, dash='dot')))
+    fig.add_trace(go.Scatter(x=dates, y=chart['lower_2'], name='−2σ', line=dict(color='rgba(40,167,69,0.5)', width=1, dash='dot')))
+    fig.add_trace(go.Scatter(x=dates, y=chart['upper_1'], name='+1σ', line=dict(color='rgba(108,117,125,0.6)', width=1)))
+    fig.add_trace(go.Scatter(x=dates, y=chart['lower_1'], name='±1σ band', fill='tonexty',
+                             fillcolor='rgba(108,117,125,0.12)', line=dict(color='rgba(108,117,125,0.6)', width=1)))
+    fig.add_trace(go.Scatter(x=dates, y=chart['mean'], name='200-day avg', line=dict(color='orange', width=1.5, dash='dash')))
+    fig.add_trace(go.Scatter(x=dates, y=chart['close'], name='Price (weekly)', line=dict(color='blue', width=2)))
+    fig.update_layout(height=380, hovermode='x unified', margin=dict(t=20, b=20),
+                      legend=dict(orientation='h', yanchor='bottom', y=1.02, x=0))
+    fig.update_yaxes(title_text="Price")
+    st.plotly_chart(fig, use_container_width=True, key=f"la_mean_reversion_{ticker}")
 
 
 def _render_startup_details(data: dict):
