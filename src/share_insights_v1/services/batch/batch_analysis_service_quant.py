@@ -75,7 +75,7 @@ class BatchAnalysisService:
         # this batch pipeline's CSV output never reads. Batch runs get the
         # config-only comparable multiples instead (same as before peer comparison
         # existed); the live dashboard/API keeps real peer blending.
-        self.orchestrator.register_analyzer(AnalysisType.COMPARABLE, ComparableAnalyzer(self.config, use_peer_comparison=False))
+        self.orchestrator.register_analyzer(AnalysisType.COMPARABLE, ComparableAnalyzer(self.config, use_peer_comparison=False, use_pe_history=False))
         self.orchestrator.register_analyzer(AnalysisType.STARTUP, StartupAnalyzer(self.config))
         self.orchestrator.register_analyzer(AnalysisType.ANALYST_CONSENSUS, AnalystConsensusAnalyzer(self.data_provider))
         

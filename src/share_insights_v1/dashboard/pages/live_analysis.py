@@ -35,6 +35,7 @@ from src.share_insights_v1.implementations.llm_providers.llm_manager import LLMM
 from src.share_insights_v1.utils.prompt_loader import ThesisPromptLoader
 from src.share_insights_v1.services.storage.thesis_storage_service import ThesisStorageService
 from src.share_insights_v1.utils.currency import conversion_caption
+from src.share_insights_v1.utils.pe_history import percentile_label
 from src.share_insights_v1.utils.formatters import format_currency, get_scale_and_label
 from src.share_insights_v1.utils.logging import log_page_view
 from src.share_insights_v1.utils.income_stmt_helpers import get_revenue_value
@@ -160,7 +161,7 @@ def _render_readable_dict(data: dict, hidden_keys=_READABLE_DICT_HIDDEN_KEYS):
         _render_value_readable(value)
 
 
-def _render_comparable_details(data: dict, fm: dict = None):
+def _render_comparable_details(data: dict, fm: dict = None, ticker: str = ''):
     """Denser replacement for the old display_comparable_details (from the
     retired Thesis Generation Full page), which rendered one st.write() call
     per field (each its own paragraph-spaced block, only 2 per row) and read
@@ -225,6 +226,58 @@ def _render_comparable_details(data: dict, fm: dict = None):
         section_label("Peer Insights")
         for insight in peer_insights:
             st.markdown(f"- {insight}")
+
+    pe_history = data.get('pe_history')
+    if pe_history:
+        _render_pe_history(pe_history, ticker)
+
+
+def _render_pe_history(ph: dict, key: str):
+    """The stock's weekly P/E against its own range (utils/pe_history.py).
+    Display only: not part of the Comparable value."""
+    section_label("P/E vs Its Own History")
+    if ph.get('median_pe') is None:
+        st.caption(f"Not available: {ph.get('error') or 'not enough history'}")
+        return
+
+    current, pct = ph.get('current_pe'), ph.get('current_percentile')
+    at_median = ph.get('price_at_median_pe')
+    render_kv_table([
+        ("P/E today (TTM)", f"{current:.1f}x" if current else "Loss"),
+        ("Median P/E", f"{ph['median_pe']:.1f}x"),
+        ("Usual range (10th–90th)", f"{ph['p10_pe']:.1f}x – {ph['p90_pe']:.1f}x"),
+        ("Percentile today", f"{pct:.0f}% ({percentile_label(pct)})" if pct is not None else "n/a"),
+        ("Price at median P/E", f"${at_median:.2f}" if at_median else "n/a"),
+        ("History used", f"{ph.get('years', 0):.1f} years"),
+    ], cols=2)
+    excluded = ph.get('excluded_weeks') or 0
+    st.caption(
+        "Weekly close over EPS: net income to common shareholders over the year-end share count for each "
+        "fiscal year, then Yahoo's trailing twelve months from the latest quarter. Yahoo only has about four "
+        "fiscal years, so the range is short and a fast grower's own past multiples come from when it was "
+        "growing faster."
+        + (f" {excluded} weeks with a loss or a P/E above {ph.get('max_meaningful_pe', 100)}x are left out." if excluded else "")
+        + " Display only: not part of the Comparable value."
+    )
+
+    chart = ph.get('chart') or {}
+    if not chart.get('dates'):
+        return
+    import plotly.graph_objects as go
+
+    dates = chart['dates']
+    cap = ph.get('max_meaningful_pe', 100)
+    pe = [v if v is not None and v <= cap else None for v in chart['pe']]
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=dates, y=pe, name='P/E (weekly)', line=dict(color='blue', width=2), connectgaps=False))
+    for value, name, dash in ((ph['median_pe'], 'Median', 'dash'), (ph['p90_pe'], '90th percentile', 'dot'),
+                              (ph['p10_pe'], '10th percentile', 'dot')):
+        fig.add_trace(go.Scatter(x=[dates[0], dates[-1]], y=[value, value], name=f"{name} {value:.1f}x", mode='lines',
+                                 line=dict(color='orange' if name == 'Median' else 'gray', width=1.5, dash=dash)))
+    fig.update_layout(height=340, hovermode='x unified', margin=dict(t=20, b=20),
+                      legend=dict(orientation='h', yanchor='bottom', y=1.02, x=0))
+    fig.update_yaxes(title_text="P/E")
+    st.plotly_chart(fig, use_container_width=True, key=f"la_pe_history_{key}")
 
 
 def _render_technical_details(data: dict, ticker: str, fm: dict):
@@ -1122,7 +1175,7 @@ def _render_competitive_position_details(data: dict):
 # financial_metrics) for a uniform dispatch signature even where an argument
 # goes unused.
 _LOCAL_DETAIL_RENDERERS = {
-    'comparable': lambda data, ticker, fm: _render_comparable_details(data, fm),
+    'comparable': lambda data, ticker, fm: _render_comparable_details(data, fm, ticker),
     'technical': _render_technical_details,
     'dcf': lambda data, ticker, fm: display_dcf_details(data, ticker),
     'analyst_consensus': lambda data, ticker, fm: display_analyst_consensus_details(data),
